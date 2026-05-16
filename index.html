@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FIND IT! — O Jogo das Cartas</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔮</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <div class="splash">
+      <div class="splash-inner">
+        <div class="splash-logo">🔮</div>
+        <h1 class="splash-title">FIND IT!</h1>
+        <div class="splash-loader"><div class="loader-bar"></div></div>
+        <p class="splash-sub">Carregando…</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCREENS (hidden initially) -->
+  <div id="screen-home" class="screen hidden">
+    <div class="bg-orbs">
+      <div class="orb orb1"></div><div class="orb orb2"></div><div class="orb orb3"></div>
+    </div>
+    <div class="home-wrap">
+      <header class="home-header">
+        <div class="game-logo">🔮</div>
+        <h1 class="game-title">FIND IT!</h1>
+        <p class="game-tagline">O jogo de cartas mais bonito do mundo</p>
+      </header>
+      <div class="home-card">
+        <div class="form-group">
+          <label for="playerName">Seu apelido</label>
+          <input type="text" id="playerName" placeholder="Como quer ser chamado?" maxlength="20" autocomplete="off" />
+        </div>
+        <button class="btn btn-primary" id="btnCreate">
+          <span class="btn-icon">✦</span> Criar Sala
+        </button>
+        <div class="or-divider"><span>ou</span></div>
+        <div class="form-group">
+          <label for="joinCode">Código da sala</label>
+          <input type="text" id="joinCode" placeholder="XXXX" maxlength="4" autocomplete="off" class="code-input" />
+        </div>
+        <button class="btn btn-secondary" id="btnJoin">Entrar na Sala →</button>
+      </div>
+      <p class="home-note">Jogue com 2–6 amigos em qualquer dispositivo</p>
+    </div>
+  </div>
+
+  <div id="screen-waiting" class="screen hidden">
+    <div class="bg-orbs">
+      <div class="orb orb1"></div><div class="orb orb2"></div>
+    </div>
+    <div class="waiting-wrap">
+      <h2 class="waiting-title">Sala de Espera</h2>
+      <div class="room-code-box">
+        <div class="rcb-label">Código da sala</div>
+        <div class="rcb-code" id="displayCode">----</div>
+        <button class="rcb-copy" id="btnCopyCode" title="Copiar código">📋 Copiar</button>
+        <div class="rcb-hint">Compartilhe com seus amigos</div>
+      </div>
+      <div class="waiting-players" id="waitingPlayers"></div>
+      <div class="waiting-status" id="waitingStatus">Aguardando jogadores…</div>
+      <div class="waiting-actions">
+        <button class="btn btn-primary hidden" id="btnStartGame">✦ Iniciar Jogo</button>
+        <button class="btn btn-ghost" id="btnLeaveWaiting">← Sair da Sala</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="screen-game" class="screen hidden">
+    <div class="game-layout">
+      <!-- LEFT: Scoreboard -->
+      <aside class="panel panel-score">
+        <div class="panel-header">
+          <span class="panel-icon">🏆</span> Placar
+        </div>
+        <div id="scoreList" class="score-list"></div>
+        <div class="deck-counter">
+          <div class="dc-num" id="deckCount">--</div>
+          <div class="dc-label">cartas no baralho</div>
+        </div>
+      </aside>
+
+      <!-- CENTER: Game -->
+      <main class="game-main">
+        <div class="game-top-bar">
+          <span class="gtb-room">Sala: <strong id="gtbCode">----</strong></span>
+          <span class="gtb-turn" id="gtbStatus">Jogo em andamento</span>
+        </div>
+        <div class="cards-area">
+          <div class="card-wrap">
+            <div class="card-label">Carta Central</div>
+            <div class="dobble-card center-card" id="centerCard"></div>
+          </div>
+          <div class="vs-badge">VS</div>
+          <div class="card-wrap">
+            <div class="card-label">Sua Carta — ache o símbolo igual!</div>
+            <div class="dobble-card player-card" id="playerCard"></div>
+          </div>
+        </div>
+      </main>
+
+      <!-- RIGHT: Chat -->
+      <aside class="panel panel-chat">
+        <div class="panel-header">
+          <span class="panel-icon">💬</span> Chat
+        </div>
+        <div class="chat-messages" id="chatMessages"></div>
+        <div class="chat-input-row">
+          <input type="text" id="chatInput" placeholder="Mensagem…" maxlength="120" autocomplete="off" />
+          <button class="chat-send" id="chatSend">↑</button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="screen-gameover" class="screen hidden">
+    <div class="bg-orbs">
+      <div class="orb orb1"></div><div class="orb orb2"></div><div class="orb orb3"></div>
+    </div>
+    <div class="gameover-wrap">
+      <div class="confetti-burst" id="confettiBurst"></div>
+      <h1 class="gameover-title">Fim de Jogo!</h1>
+      <p class="gameover-sub">Resultado final</p>
+      <div class="podium" id="podium"></div>
+      <div class="gameover-actions">
+        <button class="btn btn-primary hidden" id="btnPlayAgain">✦ Jogar Novamente</button>
+        <button class="btn btn-ghost" id="btnBackMenu">← Menu Principal</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- OVERLAYS -->
+  <div id="overlayX" class="overlay-x hidden">
+    <div class="x-symbol">✗</div>
+  </div>
+
+  <div id="overlayMatch" class="overlay-match hidden">
+    <div class="match-content">
+      <div class="match-emoji">⭐</div>
+      <div class="match-msg" id="matchMsg">Você acertou!</div>
+    </div>
+  </div>
+
+  <div id="overlayToast" class="toast hidden"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
