@@ -13,7 +13,7 @@ const SUPABASE_URL  = window.SUPABASE_URL  || 'https://zqqcaqwopkiyekmezglw.supa
 const SUPABASE_ANON = window.SUPABASE_ANON || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpxcWNhcXdvcGtpeWVrbWV6Z2x3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4ODQ1MzMsImV4cCI6MjA5NDQ2MDUzM30.rAe4lPkYAIqf7IAYH3ohsPWCAS78CtwsfNiUcZq7Dus';
 
 // Logo hospedado no GitHub (raw) — sem necessidade de base64
-const LOGO_URL = 'https://raw.githubusercontent.com/rafaelcesar12/finditgame/420d140cb61a117816d9e5e852011ee9b24783e0/logo.png';
+const LOGO_URL = 'https://raw.githubusercontent.com/rafaelcesar12/meus-logos/main/logo.png';
 
 // ─── SUPABASE ───────────────────────────────────────────────
 let sb           = null;
