@@ -12,14 +12,13 @@
 </head>
 <body>
 
-  <div id="app">
-    <div class="splash">
-      <div class="splash-inner">
-        <div class="splash-logo">🔮</div>
-        <h1 class="splash-title">FIND IT!</h1>
-        <div class="splash-loader"><div class="loader-bar"></div></div>
-        <p class="splash-sub">Carregando…</p>
-      </div>
+  <!-- SPLASH -->
+  <div id="splashScreen" class="splash">
+    <div class="splash-inner">
+      <img id="splashLogo" src="" alt="FIND IT!" class="splash-logo-img" />
+      <h1 class="splash-title">FIND IT!</h1>
+      <div class="splash-loader"><div class="loader-bar"></div></div>
+      <p class="splash-sub">Carregando…</p>
     </div>
   </div>
 
@@ -30,7 +29,7 @@
     </div>
     <div class="home-wrap">
       <header class="home-header">
-        <div class="game-logo">🔮</div>
+        <img id="homeLogo" src="" alt="FIND IT!" class="home-logo-img" />
         <h1 class="game-title">FIND IT!</h1>
         <p class="game-tagline">O jogo de cartas mais bonito do mundo</p>
       </header>
@@ -56,7 +55,10 @@
           <button class="btn btn-secondary" id="btnJoin">Entrar →</button>
         </div>
       </div>
-      <p class="home-note">Jogue com 2–6 amigos em qualquer dispositivo</p>
+      <footer class="home-footer">
+        <p class="home-note">Jogue com 2–6 amigos em qualquer dispositivo</p>
+        <p class="home-dev">Desenvolvido por <strong>RafK</strong></p>
+      </footer>
     </div>
   </div>
 
@@ -84,12 +86,15 @@
         <button class="btn btn-primary hidden" id="btnStartGame">✦ Iniciar Jogo</button>
         <button class="btn btn-ghost" id="btnLeaveWaiting">← Sair da Sala</button>
       </div>
+      <footer class="wait-footer">Desenvolvido por <strong>RafK</strong></footer>
     </div>
   </div>
 
-  <!-- GAME -->
+  <!-- GAME — fixed layout, no overflow -->
   <div id="screen-game" class="screen hidden">
     <div class="game-layout">
+
+      <!-- LEFT: Scoreboard -->
       <aside class="panel panel-score">
         <div class="panel-header"><span class="panel-icon">🏆</span> Placar</div>
         <div id="scoreList" class="score-list"></div>
@@ -98,6 +103,8 @@
           <div class="dc-label">cartas no baralho</div>
         </div>
       </aside>
+
+      <!-- CENTER: game area — scrolls ONLY within its own content wrapper -->
       <main class="game-main">
         <div class="game-top-bar">
           <span class="gtb-room">
@@ -105,18 +112,25 @@
           </span>
           <span class="gtb-turn" id="gtbStatus">Jogo em andamento</span>
         </div>
-        <div class="cards-area">
-          <div class="card-wrap">
+
+        <!-- The only scrollable part: player cards around center -->
+        <div class="game-arena">
+          <!-- Other players' cards (face-down) -->
+          <div class="opponents-row" id="opponentsRow"></div>
+          <!-- Center card -->
+          <div class="center-area">
             <div class="card-label">Carta Central</div>
             <div class="dobble-card center-card" id="centerCard"></div>
           </div>
-          <div class="vs-badge">VS</div>
-          <div class="card-wrap">
+          <!-- My card -->
+          <div class="my-card-area">
             <div class="card-label">Sua Carta — ache o símbolo igual!</div>
             <div class="dobble-card player-card" id="playerCard"></div>
           </div>
         </div>
       </main>
+
+      <!-- RIGHT: Chat — independent scroll -->
       <aside class="panel panel-chat">
         <div class="panel-header"><span class="panel-icon">💬</span> Chat</div>
         <div class="chat-messages" id="chatMessages"></div>
@@ -125,6 +139,7 @@
           <button class="chat-send" id="chatSend">↑</button>
         </div>
       </aside>
+
     </div>
   </div>
 
@@ -140,10 +155,11 @@
         <button class="btn btn-primary hidden" id="btnPlayAgain">✦ Jogar Novamente</button>
         <button class="btn btn-ghost" id="btnBackMenu">← Menu Principal</button>
       </div>
+      <footer class="wait-footer">Desenvolvido por <strong>RafK</strong></footer>
     </div>
   </div>
 
-  <!-- OVERLAYS -->
+  <!-- ══ OVERLAYS ══ -->
   <div id="overlayX" class="overlay-x hidden"><div class="x-symbol">✗</div></div>
   <div id="overlayMatch" class="overlay-match hidden">
     <div class="match-content">
@@ -158,11 +174,7 @@
     <div class="modal-box">
       <div class="modal-icon">⚠️</div>
       <h3 class="modal-title">Votação para expulsão</h3>
-      <p class="modal-body">
-        <strong id="kickRequesterName">—</strong> quer expulsar
-        <strong id="kickTargetName">—</strong>.<br>
-        Você aprova?
-      </p>
+      <p class="modal-body"><strong id="kickRequesterName">—</strong> quer expulsar <strong id="kickTargetName">—</strong>.<br>Você aprova?</p>
       <div class="modal-actions">
         <button class="btn btn-danger" id="btnKickApprove">👢 Expulsar</button>
         <button class="btn btn-ghost"  id="btnKickDeny">✗ Recusar</button>
@@ -170,7 +182,44 @@
     </div>
   </div>
 
-  <!-- MODAL: Vote sent confirmation (non-host) -->
+  <!-- MODAL: Join request — host approves -->
+  <div id="modalJoinRequest" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-icon">🚪</div>
+      <h3 class="modal-title">Pedido de entrada</h3>
+      <p class="modal-body"><strong id="joinRequesterName">—</strong> quer entrar na sua sala.</p>
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="btnJoinApprove">✓ Aceitar</button>
+        <button class="btn btn-ghost"   id="btnJoinDeny">✗ Recusar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Waiting for host approval (requester side) -->
+  <div id="modalJoinWait" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-icon">⏳</div>
+      <h3 class="modal-title">Aguardando aprovação</h3>
+      <p class="modal-body">Sua entrada foi solicitada ao host.<br>Aguarde a decisão…</p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="btnCancelJoin">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Join denied -->
+  <div id="modalJoinDenied" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-icon">🚫</div>
+      <h3 class="modal-title">Entrada recusada</h3>
+      <p class="modal-body">O host não aprovou sua entrada nesta sala.</p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="btnJoinDeniedOk">← Voltar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Vote sent -->
   <div id="modalVoteSent" class="modal-backdrop hidden">
     <div class="modal-box">
       <div class="modal-icon">📨</div>
@@ -182,7 +231,7 @@
     </div>
   </div>
 
-  <!-- MODAL: You were kicked -->
+  <!-- MODAL: Kicked -->
   <div id="modalKicked" class="modal-backdrop hidden">
     <div class="modal-box">
       <div class="modal-icon">🚪</div>
@@ -194,7 +243,20 @@
     </div>
   </div>
 
+  <!-- MODAL: Player disconnected notification -->
+  <div id="modalDisconnected" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-icon">📡</div>
+      <h3 class="modal-title" id="disconnectTitle">Jogador saiu</h3>
+      <p class="modal-body" id="disconnectBody">Um jogador saiu da partida.</p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="btnDisconnectOk">Ok</button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="logo.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

@@ -1,7 +1,11 @@
 /* ============================================================
-   FIND IT! — game.js  (v2)
-   Dobble engine + Supabase Realtime
-   Features: lobby list, room name, kick voting
+   FIND IT! — game.js  v3
+   • Fixed layout (game never scrolls)
+   • Face-down opponent cards with logo + name
+   • Host-approved join from lobby
+   • Disconnect detection + notification
+   • Better symbol placement (safe circle area)
+   • Developed by RafK
    ============================================================ */
 
 // ─── CONFIG ────────────────────────────────────────────────
@@ -9,15 +13,13 @@ const SUPABASE_URL  = window.SUPABASE_URL  || 'https://zqqcaqwopkiyekmezglw.supa
 const SUPABASE_ANON = window.SUPABASE_ANON || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpxcWNhcXdvcGtpeWVrbWV6Z2x3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4ODQ1MzMsImV4cCI6MjA5NDQ2MDUzM30.rAe4lPkYAIqf7IAYH3ohsPWCAS78CtwsfNiUcZq7Dus';
 
 // ─── SUPABASE ───────────────────────────────────────────────
-let sb      = null;
-let channel = null;   // game room channel
-let lobbyChannel = null; // global lobby channel
+let sb           = null;
+let channel      = null;
+let lobbySub     = null;
 
 function initSupabase() {
-  try {
-    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
-    return true;
-  } catch (e) { console.error('Supabase init:', e); return false; }
+  try { sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON); return true; }
+  catch (e) { console.error('Supabase:', e); return false; }
 }
 
 // ─── DOBBLE MATH ────────────────────────────────────────────
@@ -39,7 +41,7 @@ function buildDobbleDeck() {
       cards.push(c);
     }
   }
-  return cards; // 57 cards of 8 symbol-indices each
+  return cards;
 }
 
 function shuffle(arr) {
@@ -70,35 +72,19 @@ const MEDALS  = ['🥇','🥈','🥉','🏅','🏅','🏅'];
 
 // ─── STATE ──────────────────────────────────────────────────
 let S = {
-  name:        '',
-  roomCode:    '',
-  roomName:    'Sala sem nome',
-  isHost:      false,
-  players:     [],   // [{id,name,colorIdx}]
-  scores:      {},
-  chatLog:     [],
-  phase:       'lobby',
-
-  // runtime game state
-  centerCard:    [],
-  myCard:        [],
-  playerCards:   {},
-  pile:          [],
-  deckRemaining: 0,
-  blocked:       false,
-  myColorIdx:    0,
+  name: '', roomCode: '', roomName: 'Sala sem nome',
+  isHost: false, players: [], scores: {}, chatLog: [], phase: 'home',
+  centerCard: [], myCard: [], playerCards: {}, pile: [], deckRemaining: 0,
+  blocked: false, myColorIdx: 0,
 };
 
-// ─── LOBBY (global presence channel) ────────────────────────
-// Rooms announce themselves on 'findit:lobby' channel
-// Payload: {code, name, players, maxPlayers, phase}
-const LOBBY_CHANNEL = 'findit:lobby';
-let lobbySub = null;
-let knownRooms = {};   // code → {code,name,players,maxPlayers,phase,ts}
+// ─── LOBBY CHANNEL ───────────────────────────────────────────
+const LOBBY_CH = 'findit:lobby';
+let knownRooms = {};
 
 function joinLobbyChannel() {
   if (!sb) return;
-  lobbySub = sb.channel(LOBBY_CHANNEL);
+  lobbySub = sb.channel(LOBBY_CH);
   lobbySub
     .on('broadcast', { event: 'room_announce' }, ({ payload }) => {
       knownRooms[payload.code] = { ...payload, ts: Date.now() };
@@ -108,45 +94,45 @@ function joinLobbyChannel() {
       delete knownRooms[payload.code];
       renderLobbyList();
     })
+    // Join requests forwarded through lobby channel to the host
+    .on('broadcast', { event: 'join_request' }, ({ payload }) => {
+      if (payload.roomCode !== S.roomCode || !S.isHost) return;
+      showJoinRequestModal(payload);
+    })
+    // Responses forwarded back to requester
+    .on('broadcast', { event: 'join_response' }, ({ payload }) => {
+      if (payload.requesterId !== MY_ID) return;
+      hideModal('modalJoinWait');
+      if (payload.approved) {
+        // Now actually join
+        doJoinRoom(payload.roomCode);
+      } else {
+        showModal('modalJoinDenied');
+      }
+    })
     .subscribe();
 }
 
 function announceRoom() {
-  if (!lobbySub) return;
+  if (!lobbySub || !S.isHost) return;
   lobbySub.send({
     type: 'broadcast', event: 'room_announce',
-    payload: {
-      code:       S.roomCode,
-      name:       S.roomName,
-      players:    S.players.length,
-      maxPlayers: 6,
-      phase:      S.phase,
-    }
+    payload: { code: S.roomCode, name: S.roomName, players: S.players.length, maxPlayers: 6, phase: S.phase }
   });
 }
 
 function closeRoomAnnouncement() {
   if (!lobbySub) return;
-  lobbySub.send({
-    type: 'broadcast', event: 'room_close',
-    payload: { code: S.roomCode }
-  });
+  lobbySub.send({ type: 'broadcast', event: 'room_close', payload: { code: S.roomCode } });
 }
 
 function renderLobbyList() {
   const el = document.getElementById('lobbyList');
   if (!el) return;
-  // Prune stale entries (>30s without update)
   const now = Date.now();
-  Object.keys(knownRooms).forEach(k => {
-    if (now - (knownRooms[k].ts || 0) > 30000) delete knownRooms[k];
-  });
-
+  Object.keys(knownRooms).forEach(k => { if (now - (knownRooms[k].ts||0) > 30000) delete knownRooms[k]; });
   const open = Object.values(knownRooms).filter(r => r.phase === 'waiting' && r.players < r.maxPlayers);
-  if (!open.length) {
-    el.innerHTML = '<div class="lobby-empty">Nenhuma sala aberta no momento</div>';
-    return;
-  }
+  if (!open.length) { el.innerHTML = '<div class="lobby-empty">Nenhuma sala aberta no momento</div>'; return; }
   el.innerHTML = '';
   open.forEach(r => {
     const row = document.createElement('div');
@@ -155,25 +141,68 @@ function renderLobbyList() {
       <span class="lobby-row-name">${esc(r.name)}</span>
       <span class="lobby-row-code">${r.code}</span>
       <span class="lobby-row-count">${r.players}/${r.maxPlayers} 👤</span>
-      <button class="lobby-row-btn" data-code="${r.code}">Entrar</button>
+      <button class="lobby-row-btn" data-code="${r.code}">Pedir entrada</button>
     `;
-    row.querySelector('.lobby-row-btn').addEventListener('click', () => {
-      document.getElementById('joinCode').value = r.code;
-      joinRoom(r.code);
-    });
+    row.querySelector('.lobby-row-btn').addEventListener('click', () => requestJoin(r.code));
     el.appendChild(row);
   });
 }
 
+// ─── JOIN REQUEST FLOW ───────────────────────────────────────
+function requestJoin(code) {
+  const name = document.getElementById('playerName')?.value.trim();
+  if (!name) return focusShake('playerName');
+  localStorage.setItem('findit_name', name);
+  S.name = name;
+  S.myColorIdx = (Math.random() * COLORS.length) | 0;
+
+  // Send request through lobby channel
+  lobbySub.send({
+    type: 'broadcast', event: 'join_request',
+    payload: { roomCode: code, requesterId: MY_ID, requesterName: name, colorIdx: S.myColorIdx }
+  });
+  showModal('modalJoinWait');
+}
+
+function showJoinRequestModal(payload) {
+  document.getElementById('joinRequesterName').textContent = payload.requesterName;
+  document.getElementById('btnJoinApprove').onclick = () => {
+    hideModal('modalJoinRequest');
+    // Approve — tell the requester
+    lobbySub.send({
+      type: 'broadcast', event: 'join_response',
+      payload: { requesterId: payload.requesterId, roomCode: S.roomCode, approved: true }
+    });
+    // Pre-add them so they can join immediately
+    if (!S.players.find(x => x.id === payload.requesterId)) {
+      S.players.push({ id: payload.requesterId, name: payload.requesterName, colorIdx: payload.colorIdx });
+      S.scores[payload.requesterId] = 0;
+      hostBroadcastState({ phase: 'waiting' });
+      broadcastSystemChat(`${payload.requesterName} entrou na sala!`);
+      renderWaiting();
+      announceRoom();
+    }
+  };
+  document.getElementById('btnJoinDeny').onclick = () => {
+    hideModal('modalJoinRequest');
+    lobbySub.send({
+      type: 'broadcast', event: 'join_response',
+      payload: { requesterId: payload.requesterId, roomCode: S.roomCode, approved: false }
+    });
+  };
+  showModal('modalJoinRequest');
+}
+
 // ─── ROOM CHANNEL ───────────────────────────────────────────
-function joinChannel(roomCode) {
+function joinChannel(code) {
   if (channel) channel.unsubscribe();
-  channel = sb.channel('room:' + roomCode);
+  channel = sb.channel('room:' + code);
   channel
-    .on('broadcast', { event: 'state' },    ({ payload }) => onRoomState(payload))
-    .on('broadcast', { event: 'chat'  },    ({ payload }) => onChatMsg(payload))
-    .on('broadcast', { event: 'kick_vote'}, ({ payload }) => onKickVote(payload))
-    .on('broadcast', { event: 'kicked'   }, ({ payload }) => onKicked(payload))
+    .on('broadcast', { event: 'state' },     ({ payload }) => onRoomState(payload))
+    .on('broadcast', { event: 'chat'  },     ({ payload }) => onChatMsg(payload))
+    .on('broadcast', { event: 'kick_vote' }, ({ payload }) => onKickVote(payload))
+    .on('broadcast', { event: 'kicked'    }, ({ payload }) => onKicked(payload))
+    .on('broadcast', { event: 'disconnect'},  ({ payload }) => onPlayerDisconnect(payload))
     .subscribe();
 }
 
@@ -182,44 +211,66 @@ function bcast(event, payload) {
   channel.send({ type: 'broadcast', event, payload });
 }
 
-// ─── HOST: broadcast full state ─────────────────────────────
 function hostBroadcastState(patch = {}) {
   bcast('state', {
-    players:       S.players,
-    scores:        S.scores,
-    phase:         S.phase,
-    roomName:      S.roomName,
-    centerCard:    S.centerCard,
-    playerCards:   S.playerCards,
-    deckRemaining: S.deckRemaining,
+    players: S.players, scores: S.scores, phase: S.phase,
+    roomName: S.roomName, centerCard: S.centerCard,
+    playerCards: S.playerCards, deckRemaining: S.deckRemaining,
     ...patch,
   });
-  // Keep lobby updated
   if (S.isHost) announceRoom();
 }
 
-// ─── CLIENT: receive state ───────────────────────────────────
+// ─── DISCONNECT DETECTION ────────────────────────────────────
+function setupBeforeUnload() {
+  window.addEventListener('beforeunload', () => {
+    if (S.roomCode && channel) {
+      bcast('disconnect', { playerId: MY_ID, playerName: S.name });
+    }
+  });
+  // Also handle visibility change (mobile background)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && S.roomCode && channel) {
+      bcast('disconnect', { playerId: MY_ID, playerName: S.name });
+    }
+  });
+}
+
+function onPlayerDisconnect(payload) {
+  if (payload.playerId === MY_ID) return;
+  const name = payload.playerName || 'Jogador';
+
+  // Remove from player list
+  S.players = S.players.filter(p => p.id !== payload.playerId);
+  delete S.scores[payload.playerId];
+
+  // Show notification
+  document.getElementById('disconnectTitle').textContent = 'Jogador saiu';
+  document.getElementById('disconnectBody').textContent = `${name} saiu da partida.`;
+  showModal('modalDisconnected');
+
+  // Update displays
+  if (S.phase === 'waiting') { renderWaiting(); if (S.isHost) hostBroadcastState({ phase: 'waiting' }); }
+  else if (S.phase === 'playing') { renderScores(); renderOpponents(); if (S.isHost) hostBroadcastState({ phase: 'playing' }); }
+}
+
+// ─── RECEIVE STATE ───────────────────────────────────────────
 function onRoomState(payload) {
-  // Handle join requests (host side)
-  if (payload.join && S.isHost) { handleJoinRequest(payload.join); return; }
-  // Handle match claims (host side)
-  if (payload.claimMatch && S.isHost && S.phase === 'playing') { handleMatchClaim(payload); return; }
+  if (payload.join && S.isHost)        { handleJoinRequest(payload.join); return; }
+  if (payload.claimMatch && S.isHost)  { handleMatchClaim(payload); return; }
 
-  // Update local state from host broadcast
-  if (payload.players)    S.players       = payload.players;
-  if (payload.scores)     S.scores        = payload.scores;
-  if (payload.phase)      S.phase         = payload.phase;
-  if (payload.roomName)   S.roomName      = payload.roomName;
-  if (payload.centerCard) S.centerCard    = payload.centerCard;
+  if (payload.players)         S.players       = payload.players;
+  if (payload.scores)          S.scores        = payload.scores;
+  if (payload.phase)           S.phase         = payload.phase;
+  if (payload.roomName)        S.roomName      = payload.roomName;
+  if (payload.centerCard)      S.centerCard    = payload.centerCard;
   if (payload.deckRemaining != null) S.deckRemaining = payload.deckRemaining;
-  if (payload.playerCards)  S.myCard      = payload.playerCards[MY_ID] || S.myCard;
+  if (payload.playerCards)     S.myCard        = payload.playerCards[MY_ID] || S.myCard;
 
-  // Flash for other player's match
-  if (payload.lastMatch && payload.lastMatch.id !== MY_ID) {
+  if (payload.lastMatch && payload.lastMatch.id !== MY_ID)
     showMatchFlash(payload.lastMatch.name + ' acertou!');
-  }
 
-  if (payload.phase === 'playing') { showScreen('screen-game'); renderGame(); }
+  if (payload.phase === 'playing')  { showScreen('screen-game'); renderGame(); }
   else if (payload.phase === 'waiting') { showScreen('screen-waiting'); renderWaiting(); }
   else if (payload.phase === 'gameover') { showScreen('screen-gameover'); renderGameOver(); }
 
@@ -227,10 +278,8 @@ function onRoomState(payload) {
   updateDeckCount();
 }
 
-// ─── JOIN HANDLING ───────────────────────────────────────────
 function handleJoinRequest(p) {
-  if (S.players.find(x => x.id === p.id)) return;
-  if (S.players.length >= 6) return;
+  if (S.players.find(x => x.id === p.id) || S.players.length >= 6) return;
   S.players.push(p);
   S.scores[p.id] = 0;
   hostBroadcastState({ phase: 'waiting' });
@@ -238,55 +287,42 @@ function handleJoinRequest(p) {
   renderWaiting();
 }
 
-// ─── KICK VOTE SYSTEM ────────────────────────────────────────
-// Any player can propose a kick — host approves or denies.
-function proposeKick(targetId) {
-  const target = S.players.find(p => p.id === targetId);
-  if (!target) return;
-  if (S.isHost) {
-    // Host proposes their own kick directly (unlikely, but handle)
-    return;
-  }
-  bcast('kick_vote', {
-    requesterId:   MY_ID,
-    requesterName: S.name,
-    targetId:      target.id,
-    targetName:    target.name,
-  });
-  showModal('modalVoteSent');
+// ─── DIRECT JOIN (after approval or via code) ────────────────
+async function doJoinRoom(code) {
+  S.roomCode = code.toUpperCase();
+  S.phase    = 'waiting';
+  S.chatLog  = [];
+  joinChannel(S.roomCode);
+  await sleep(400);
+  bcast('state', { join: { id: MY_ID, name: S.name, colorIdx: S.myColorIdx } });
+  showScreen('screen-waiting');
+  document.getElementById('displayCode').textContent = S.roomCode;
+  showToast('Entrando na sala ' + S.roomCode + '…');
 }
 
+// ─── KICK SYSTEM ─────────────────────────────────────────────
 function onKickVote(payload) {
-  if (!S.isHost) return; // Only host processes vote requests
+  if (!S.isHost) return;
   const { requesterId, requesterName, targetId, targetName } = payload;
-  // Show kick modal to host
   document.getElementById('kickRequesterName').textContent = requesterName;
   document.getElementById('kickTargetName').textContent    = targetName;
-  document.getElementById('btnKickApprove').onclick = () => {
-    hideModal('modalKick');
-    executeKick(targetId, targetName);
-  };
-  document.getElementById('btnKickDeny').onclick = () => {
-    hideModal('modalKick');
-    broadcastSystemChat(`Host recusou expulsar ${targetName}.`);
-  };
+  document.getElementById('btnKickApprove').onclick = () => { hideModal('modalKick'); executeKick(targetId, targetName); };
+  document.getElementById('btnKickDeny').onclick    = () => { hideModal('modalKick'); broadcastSystemChat(`Host recusou expulsar ${targetName}.`); };
   showModal('modalKick');
 }
 
 function executeKick(targetId, targetName) {
-  // Tell that player they're kicked
   bcast('kicked', { targetId });
-  // Remove from player list
   S.players = S.players.filter(p => p.id !== targetId);
   delete S.scores[targetId];
   broadcastSystemChat(`${targetName} foi expulso da sala.`);
   hostBroadcastState({ phase: S.phase });
-  renderWaiting();
+  if (S.phase === 'waiting') renderWaiting();
+  else renderScores();
 }
 
 function onKicked(payload) {
   if (payload.targetId !== MY_ID) return;
-  // I was kicked!
   if (channel) { channel.unsubscribe(); channel = null; }
   showModal('modalKicked');
 }
@@ -295,13 +331,10 @@ function onKicked(payload) {
 function setRoomName(name) {
   S.roomName = name.trim() || 'Sala sem nome';
   document.getElementById('roomNameDisplay').textContent = S.roomName;
-  if (S.isHost) {
-    hostBroadcastState({ phase: 'waiting' });
-    announceRoom();
-  }
+  if (S.isHost) { hostBroadcastState({ phase: 'waiting' }); announceRoom(); }
 }
 
-// ─── GAME LOGIC ──────────────────────────────────────────────
+// ─── GAME ENGINE ─────────────────────────────────────────────
 function initDeck() {
   const indices = buildDobbleDeck();
   const symMap  = shuffle(SYMBOL_POOL);
@@ -313,12 +346,11 @@ function hostStartGame() {
   S.centerCard  = deck[0];
   S.playerCards = {};
   S.players.forEach((p, i) => { S.playerCards[p.id] = deck[1 + i]; });
-  S.pile         = deck.slice(1 + S.players.length);
+  S.pile          = deck.slice(1 + S.players.length);
   S.deckRemaining = S.pile.length;
-  S.scores       = Object.fromEntries(S.players.map(p => [p.id, 0]));
-  S.phase        = 'playing';
-  S.myCard       = S.playerCards[MY_ID];
-
+  S.scores        = Object.fromEntries(S.players.map(p => [p.id, 0]));
+  S.phase         = 'playing';
+  S.myCard        = S.playerCards[MY_ID];
   hostBroadcastState({ phase: 'playing' });
   broadcastSystemChat('🎮 O jogo começou! Boa sorte!');
   showScreen('screen-game');
@@ -327,22 +359,8 @@ function hostStartGame() {
 
 function handleSymbolClick(symbol) {
   if (S.blocked || S.phase !== 'playing') return;
-  const match = S.centerCard.includes(symbol);
-
-  if (match) {
-    S.blocked = true;
-    S.scores[MY_ID] = (S.scores[MY_ID] || 0) + 1;
-
-    if (S.isHost) {
-      advanceDeck(MY_ID);
-      renderGame();
-    } else {
-      bcast('state', { claimMatch: { playerId: MY_ID, playerName: S.name, symbol } });
-    }
-
-    showMatchFlash('Você acertou!');
-    setTimeout(() => { S.blocked = false; renderGame(); }, 1200);
-  } else {
+  if (!S.centerCard.includes(symbol)) {
+    // Wrong
     S.blocked = true;
     const card = document.getElementById('playerCard');
     if (card) { card.classList.add('wrong', 'blocked'); }
@@ -352,12 +370,20 @@ function handleSymbolClick(symbol) {
       if (card) { card.classList.remove('wrong', 'blocked'); }
       S.blocked = false;
     }, 1000);
+    return;
   }
+  // Correct
+  S.blocked = true;
+  S.scores[MY_ID] = (S.scores[MY_ID] || 0) + 1;
+  if (S.isHost) { advanceDeck(MY_ID); renderGame(); }
+  else bcast('state', { claimMatch: { playerId: MY_ID, playerName: S.name, symbol } });
+  showMatchFlash('Você acertou!');
+  setTimeout(() => { S.blocked = false; renderGame(); }, 1200);
 }
 
 function handleMatchClaim(payload) {
   const { playerId, playerName, symbol } = payload.claimMatch;
-  if (!S.centerCard.includes(symbol)) return; // validate
+  if (!S.centerCard.includes(symbol)) return;
   S.scores[playerId] = (S.scores[playerId] || 0) + 1;
   advanceDeck(playerId);
   broadcastSystemChat(`⭐ ${playerName} acertou!`);
@@ -365,19 +391,125 @@ function handleMatchClaim(payload) {
 }
 
 function advanceDeck(winnerId) {
-  S.playerCards[winnerId] = S.centerCard; // winner takes old center
+  S.playerCards[winnerId] = S.centerCard;
   if (S.pile.length > 0) {
     S.centerCard    = S.pile.shift();
     S.deckRemaining = S.pile.length;
     S.myCard        = S.playerCards[MY_ID];
-    hostBroadcastState({ phase: 'playing', lastMatch: { id: winnerId, name: S.players.find(p=>p.id===winnerId)?.name || '' } });
+    hostBroadcastState({ phase: 'playing', lastMatch: { id: winnerId, name: S.players.find(p=>p.id===winnerId)?.name||'' } });
   } else {
-    S.centerCard = null;
-    S.myCard     = S.playerCards[MY_ID];
+    S.centerCard = null; S.myCard = S.playerCards[MY_ID];
     broadcastSystemChat('🏁 Baralho esgotado! Fim de jogo!');
     hostBroadcastState({ phase: 'gameover' });
     setTimeout(() => { showScreen('screen-gameover'); renderGameOver(); }, 800);
   }
+}
+
+// ─── SYMBOL PLACEMENT ────────────────────────────────────────
+// Safe zone: symbols stay within an inner circle (avoid edges)
+// Uses polar distribution with a safe radius margin
+
+function cardPositions(n) {
+  if (n <= 1) return [{ cx: 50, cy: 50, r: 20 }];
+
+  const positions = [];
+  const safeR = 36;   // safe radius as % of card — keeps symbols away from edge
+
+  if (n === 8) {
+    // Handcrafted layout for 8: center + 2 rings
+    positions.push({ cx: 50, cy: 50, r: 15 });          // center big
+    // Inner ring: 3
+    const innerR = 22, innerSz = 12;
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 - Math.PI / 2;
+      positions.push({ cx: 50 + innerR * Math.cos(a), cy: 50 + innerR * Math.sin(a), r: innerSz });
+    }
+    // Outer ring: 4
+    const outerR = 33, outerSz = 11;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 - Math.PI / 6;
+      positions.push({ cx: 50 + outerR * Math.cos(a), cy: 50 + outerR * Math.sin(a), r: outerSz });
+    }
+    return positions;
+  }
+
+  // Generic: center + ring(s)
+  positions.push({ cx: 50, cy: 50, r: 16 });
+  const remaining = n - 1;
+  const ringR = Math.min(safeR, 28 + (remaining > 5 ? 5 : 0));
+  const sz = Math.max(10, 14 - Math.floor(remaining / 3));
+  for (let i = 0; i < remaining; i++) {
+    const a = (i / remaining) * Math.PI * 2 - Math.PI / 2;
+    const jitter = (Math.random() - 0.5) * 4; // small jitter
+    const rx = Math.min(ringR, safeR - sz);
+    positions.push({
+      cx: 50 + rx * Math.cos(a) + jitter * 0.3,
+      cy: 50 + rx * Math.sin(a) + jitter * 0.3,
+      r: sz
+    });
+  }
+  return positions;
+}
+
+function renderCardEl(id, symbols, clickable) {
+  const el = document.getElementById(id);
+  if (!el || !symbols || !symbols.length) return;
+  el.innerHTML = '';
+  const pos = cardPositions(symbols.length);
+  const elW = el.offsetWidth || 190;
+
+  symbols.forEach((sym, i) => {
+    const p = pos[i] || pos[0];
+    const d = document.createElement('div');
+    d.className = 'card-symbol';
+    // Clamp to safe bounds (4% margin from edge)
+    const margin = 4;
+    const cx = Math.max(p.r + margin, Math.min(100 - p.r - margin, p.cx));
+    const cy = Math.max(p.r + margin, Math.min(100 - p.r - margin, p.cy));
+    const pxSize = p.r * 1.55 * elW / 100;
+    d.style.cssText = `
+      left:${cx - p.r}%;
+      top:${cy - p.r}%;
+      width:${p.r * 2}%;
+      height:${p.r * 2}%;
+      font-size:${pxSize}px;
+      line-height:1;
+    `;
+    d.textContent = sym;
+    if (clickable) d.addEventListener('click', () => handleSymbolClick(sym));
+    el.appendChild(d);
+  });
+
+  // Recalc on next frame when layout settles
+  requestAnimationFrame(() => {
+    const w = el.offsetWidth;
+    if (!w) return;
+    el.querySelectorAll('.card-symbol').forEach((d, i) => {
+      const p = pos[i] || pos[0];
+      d.style.fontSize = (p.r * 1.55 * w / 100) + 'px';
+    });
+  });
+}
+
+// ─── OPPONENT FACE-DOWN CARDS ────────────────────────────────
+function renderOpponents() {
+  const row = document.getElementById('opponentsRow');
+  if (!row) return;
+  const others = S.players.filter(p => p.id !== MY_ID);
+  if (!others.length) { row.innerHTML = ''; return; }
+
+  row.innerHTML = '';
+  others.forEach(p => {
+    const div = document.createElement('div');
+    div.className = 'facedown-card';
+    div.innerHTML = `
+      <div class="facedown-disc">
+        <img src="${window.LOGO_SMALL_BASE64 || ''}" alt="FIND IT!" />
+      </div>
+      <div class="facedown-name">${esc(p.name)}</div>
+    `;
+    row.appendChild(div);
+  });
 }
 
 // ─── RENDER ─────────────────────────────────────────────────
@@ -386,58 +518,12 @@ function renderGame() {
   if (el) el.textContent = S.roomCode;
   const rn = document.getElementById('gtbRoomName');
   if (rn) rn.textContent = S.roomName;
+  renderOpponents();
   renderCardEl('centerCard', S.centerCard, false);
   renderCardEl('playerCard', S.myCard, true);
   renderScores();
   updateDeckCount();
   scrollChatBottom();
-}
-
-const POS8 = [
-  {cx:50,cy:50,r:17},{cx:24,cy:26,r:13},{cx:76,cy:26,r:13},
-  {cx:24,cy:74,r:13},{cx:76,cy:74,r:13},{cx:50,cy:16,r:12},
-  {cx:50,cy:84,r:12},{cx:14,cy:50,r:11},
-];
-
-function cardPositions(n) {
-  if (n === 8) return POS8;
-  const pos = [{cx:50,cy:50,r:18}];
-  let placed = 1, ring = 0;
-  while (placed < n) {
-    ring++;
-    const rr  = 22 + ring * 15;
-    const cnt = Math.min(n - placed, ring * 5);
-    for (let i = 0; i < cnt && placed < n; i++) {
-      const a = (i / cnt) * Math.PI * 2 - Math.PI / 2;
-      pos.push({ cx: 50 + rr * Math.cos(a), cy: 50 + rr * Math.sin(a), r: Math.max(10, 16 - ring * 2) });
-      placed++;
-    }
-  }
-  return pos;
-}
-
-function renderCardEl(id, symbols, clickable) {
-  const el = document.getElementById(id);
-  if (!el || !symbols || !symbols.length) return;
-  el.innerHTML = '';
-  const pos = cardPositions(symbols.length);
-  symbols.forEach((sym, i) => {
-    const p = pos[i] || pos[0];
-    const d = document.createElement('div');
-    d.className = 'card-symbol';
-    d.dataset.sym = sym;
-    d.style.cssText = `left:${p.cx-p.r}%;top:${p.cy-p.r}%;width:${p.r*2}%;height:${p.r*2}%;font-size:${p.r*1.6*(el.offsetWidth/100)}px;line-height:1;`;
-    d.textContent = sym;
-    if (clickable) d.addEventListener('click', () => handleSymbolClick(sym));
-    el.appendChild(d);
-  });
-  requestAnimationFrame(() => {
-    const w = el.offsetWidth;
-    el.querySelectorAll('.card-symbol').forEach((d, i) => {
-      const p = pos[i] || pos[0];
-      d.style.fontSize = (p.r * 1.6 * w / 100) + 'px';
-    });
-  });
 }
 
 function renderScores() {
@@ -448,20 +534,17 @@ function renderScores() {
   sorted.forEach((p, i) => {
     const div = document.createElement('div');
     div.className = 'score-item' + (p.id === MY_ID ? ' is-me' : '');
-    div.id = 'score-' + p.id;
-    const showKickBtn = S.isHost && p.id !== MY_ID && S.phase === 'playing';
+    const showKick = S.isHost && p.id !== MY_ID;
     div.innerHTML = `
       <span class="s-rank">${rankEmoji(i)}</span>
       <div class="s-avatar" style="background:${COLORS[p.colorIdx%COLORS.length]}22;color:${COLORS[p.colorIdx%COLORS.length]}">${p.name[0].toUpperCase()}</div>
       <span class="s-name">${esc(p.name)}</span>
-      ${showKickBtn ? `<button class="s-kick-btn" data-id="${p.id}" data-name="${esc(p.name)}">👢</button>` : ''}
+      ${showKick ? `<button class="s-kick-btn" data-id="${p.id}" data-name="${esc(p.name)}">👢</button>` : ''}
       <span class="s-pts">${S.scores[p.id]||0}</span>
     `;
-    if (showKickBtn) {
+    if (showKick) {
       div.querySelector('.s-kick-btn').addEventListener('click', e => {
-        e.stopPropagation();
-        const tid = e.target.dataset.id;
-        const tn  = e.target.dataset.name;
+        const tid = e.target.dataset.id, tn = e.target.dataset.name;
         if (confirm(`Expulsar ${tn}?`)) executeKick(tid, tn);
       });
     }
@@ -472,12 +555,11 @@ function renderScores() {
 function renderWaiting() {
   document.getElementById('displayCode').textContent = S.roomCode;
   document.getElementById('roomNameDisplay').textContent = S.roomName;
-
-  // Show edit button only to host
-  const editBtn = document.getElementById('btnEditRoomName');
-  if (editBtn) { S.isHost ? editBtn.classList.remove('hidden') : editBtn.classList.add('hidden'); }
-  const startBtn = document.getElementById('btnStartGame');
-  if (startBtn) { S.isHost ? startBtn.classList.remove('hidden') : startBtn.classList.add('hidden'); }
+  document.getElementById('btnEditRoomName')[S.isHost ? 'classList' : 'classList'][S.isHost ? 'remove' : 'add']('hidden');
+  if (S.isHost) document.getElementById('btnEditRoomName').classList.remove('hidden');
+  else document.getElementById('btnEditRoomName').classList.add('hidden');
+  if (S.isHost) document.getElementById('btnStartGame').classList.remove('hidden');
+  else document.getElementById('btnStartGame').classList.add('hidden');
 
   const container = document.getElementById('waitingPlayers');
   if (!container) return;
@@ -502,21 +584,10 @@ function renderWaiting() {
     container.appendChild(div);
   });
 
-  // Non-host: show kick vote buttons for all non-me players
-  if (!S.isHost) {
-    S.players.forEach((p, i) => {
-      if (p.id === MY_ID || i === 0) return; // can't kick host
-      // Already rendered — find and add vote button if not host
-      // Handled below by re-rendering with vote buttons
-    });
-  }
-
-  const statusEl = document.getElementById('waitingStatus');
-  if (statusEl) statusEl.textContent = S.players.length < 2
-    ? '⌛ Aguardando mais jogadores… (mín. 2)'
-    : `✓ ${S.players.length} jogador(es) prontos!`;
-
-  if (startBtn) startBtn.disabled = S.players.length < 2;
+  const s = document.getElementById('waitingStatus');
+  if (s) s.textContent = S.players.length < 2 ? '⌛ Aguardando mais jogadores… (mín. 2)' : `✓ ${S.players.length} jogador(es) prontos!`;
+  const sb2 = document.getElementById('btnStartGame');
+  if (sb2) sb2.disabled = S.players.length < 2;
 }
 
 function renderGameOver() {
@@ -527,12 +598,8 @@ function renderGameOver() {
   sorted.forEach((p, i) => {
     const row = document.createElement('div');
     row.className = 'podium-row';
-    row.style.animationDelay = (i * .1 + .1) + 's';
-    row.innerHTML = `
-      <span class="p-medal">${MEDALS[i]||'🏅'}</span>
-      <span class="p-name">${esc(p.name)}${p.id===MY_ID?' <span style="font-size:.7rem;color:var(--purple2)">(você)</span>':''}</span>
-      <span class="p-pts">${S.scores[p.id]||0} pts</span>
-    `;
+    row.style.animationDelay = (i*.1+.1)+'s';
+    row.innerHTML = `<span class="p-medal">${MEDALS[i]||'🏅'}</span><span class="p-name">${esc(p.name)}${p.id===MY_ID?' <span style="font-size:.7rem;color:var(--purple2)">(você)</span>':''}</span><span class="p-pts">${S.scores[p.id]||0} pts</span>`;
     podium.appendChild(row);
   });
   spawnConfetti();
@@ -550,8 +617,7 @@ function appendChatBubble(msg) {
   if (!box) return;
   const div = document.createElement('div');
   if (msg.system) {
-    div.className = 'chat-bubble system';
-    div.textContent = msg.text;
+    div.className = 'chat-bubble system'; div.textContent = msg.text;
   } else {
     div.className = 'chat-bubble ' + (msg.authorId === MY_ID ? 'mine' : 'other');
     const idx = S.players.findIndex(p => p.id === msg.authorId);
@@ -569,34 +635,28 @@ function scrollChatBottom() {
 
 function broadcastSystemChat(text) {
   const msg = { system: true, text };
-  S.chatLog.push(msg);
-  appendChatBubble(msg);
-  bcast('chat', msg);
+  S.chatLog.push(msg); appendChatBubble(msg); bcast('chat', msg);
 }
 
 function sendChat(text) {
   if (!text.trim()) return;
   const msg = { system: false, author: S.name, authorId: MY_ID, text: text.trim() };
-  S.chatLog.push(msg);
-  appendChatBubble(msg);
-  bcast('chat', msg);
+  S.chatLog.push(msg); appendChatBubble(msg); bcast('chat', msg);
 }
 
 function onChatMsg(msg) { S.chatLog.push(msg); appendChatBubble(msg); }
 
-// ─── OVERLAYS / MODALS ───────────────────────────────────────
+// ─── OVERLAYS ────────────────────────────────────────────────
 function showOverlayX()  { document.getElementById('overlayX').classList.remove('hidden'); }
 function hideOverlayX()  { document.getElementById('overlayX').classList.add('hidden'); }
 function showMatchFlash(msg) {
-  const el = document.getElementById('overlayMatch');
-  const me = document.getElementById('matchMsg');
+  const el = document.getElementById('overlayMatch'), me = document.getElementById('matchMsg');
   if (el && me) { me.textContent = msg; el.classList.remove('hidden'); setTimeout(()=>el.classList.add('hidden'),1200); }
 }
-function showToast(msg, dur = 2500) {
+function showToast(msg, dur=2500) {
   const el = document.getElementById('overlayToast');
-  if (!el) return;
-  el.textContent = msg; el.classList.remove('hidden');
-  clearTimeout(el._t); el._t = setTimeout(() => el.classList.add('hidden'), dur);
+  if (!el) return; el.textContent = msg; el.classList.remove('hidden');
+  clearTimeout(el._t); el._t = setTimeout(()=>el.classList.add('hidden'), dur);
 }
 function showModal(id) { document.getElementById(id)?.classList.remove('hidden'); }
 function hideModal(id) { document.getElementById(id)?.classList.add('hidden'); }
@@ -604,54 +664,29 @@ function hideModal(id) { document.getElementById(id)?.classList.add('hidden'); }
 // ─── CONFETTI ────────────────────────────────────────────────
 function spawnConfetti() {
   const burst = document.getElementById('confettiBurst');
-  if (!burst) return;
-  burst.innerHTML = '';
+  if (!burst) return; burst.innerHTML = '';
   const cols = ['#f5c842','#a259ff','#38ede4','#ff6eb4','#2ecc71','#ff6b35'];
   for (let i = 0; i < 80; i++) {
-    const p = document.createElement('div');
-    p.className = 'confetti-piece';
+    const p = document.createElement('div'); p.className = 'confetti-piece';
     p.style.cssText = `left:${Math.random()*100}%;background:${cols[i%cols.length]};--dur:${2+Math.random()*2}s;--delay:${Math.random()*.8}s;transform:rotate(${Math.random()*360}deg);border-radius:${Math.random()>.5?'50%':'2px'};`;
     burst.appendChild(p);
   }
 }
 
-// ─── SCREENS ─────────────────────────────────────────────────
+// ─── SCREEN MANAGEMENT ───────────────────────────────────────
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
   document.getElementById(id)?.classList.remove('hidden');
 }
 
 function rankEmoji(i) { return ['👑','✦','•','·','·','·'][i] || '·'; }
-function esc(str)      { return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-
-// ─── JOIN ROOM HELPER ────────────────────────────────────────
-async function joinRoom(code) {
-  const name = document.getElementById('playerName')?.value.trim();
-  if (!name) return focusShake('playerName');
-  if (!code || code.length !== 4) return focusShake('joinCode');
-  localStorage.setItem('findit_name', name);
-
-  S.name     = name;
-  S.isHost   = false;
-  S.roomCode = code.toUpperCase();
-  S.phase    = 'waiting';
-  S.chatLog  = [];
-  S.myColorIdx = (Math.random() * COLORS.length) | 0;
-
-  joinChannel(S.roomCode);
-  await sleep(400);
-  bcast('state', { join: { id: MY_ID, name, colorIdx: S.myColorIdx } });
-
-  showScreen('screen-waiting');
-  document.getElementById('displayCode').textContent = S.roomCode;
-  showToast('Entrando na sala ' + S.roomCode + '…');
-}
+function esc(str) { return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 // ─── LEAVE ───────────────────────────────────────────────────
 function leaveRoom() {
   if (S.isHost) closeRoomAnnouncement();
   if (channel)  { channel.unsubscribe(); channel = null; }
-  S = { ...S, roomCode: '', roomName: 'Sala sem nome', isHost: false, players: [], scores: {}, chatLog: [], phase: 'lobby', centerCard: [], myCard: [], playerCards: {}, pile: [], deckRemaining: 0, blocked: false };
+  S = { ...S, roomCode:'', roomName:'Sala sem nome', isHost:false, players:[], scores:{}, chatLog:[], phase:'home', centerCard:[], myCard:[], playerCards:{}, pile:[], deckRemaining:0, blocked:false };
   showScreen('screen-home');
   document.getElementById('chatMessages').innerHTML = '';
 }
@@ -659,60 +694,68 @@ function leaveRoom() {
 // ─── HELPERS ─────────────────────────────────────────────────
 function randCode() {
   const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return Array.from({length:4}, ()=>c[(Math.random()*c.length)|0]).join('');
+  return Array.from({length:4},()=>c[(Math.random()*c.length)|0]).join('');
 }
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 function focusShake(id) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.focus(); el.style.borderColor = '#ff3b3b'; el.style.animation = 'shake .4s ease';
-  setTimeout(() => { el.style.borderColor = ''; el.style.animation = ''; }, 500);
+  const el = document.getElementById(id); if (!el) return;
+  el.focus(); el.style.borderColor='#ff3b3b'; el.style.animation='shake .4s ease';
+  setTimeout(()=>{ el.style.borderColor=''; el.style.animation=''; }, 500);
 }
 
 // ─── BOOT ────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', async () => {
+
+  // Set logo images from embedded base64
+  if (window.LOGO_BASE64) {
+    const splashLogo = document.getElementById('splashLogo');
+    const homeLogo   = document.getElementById('homeLogo');
+    if (splashLogo) splashLogo.src = window.LOGO_BASE64;
+    if (homeLogo)   homeLogo.src   = window.LOGO_BASE64;
+  }
+
   await sleep(1800);
 
   const ready = initSupabase();
   if (!ready) showToast('⚠️ Supabase não configurado. Veja o README.', 8000);
   else joinLobbyChannel();
 
+  // Hide splash
+  const splash = document.getElementById('splashScreen');
+  if (splash) splash.classList.add('hidden');
+
   showScreen('screen-home');
   renderLobbyList();
+  setupBeforeUnload();
 
   const saved = localStorage.getItem('findit_name');
   if (saved) document.getElementById('playerName').value = saved;
 
-  // ── Home ──
+  // ── HOME ──
   document.getElementById('btnCreate').addEventListener('click', async () => {
     const name = document.getElementById('playerName').value.trim();
     if (!name) return focusShake('playerName');
     localStorage.setItem('findit_name', name);
-
-    S.name      = name;
-    S.isHost    = true;
-    S.myColorIdx = 0;
-    S.players   = [{ id: MY_ID, name, colorIdx: 0 }];
-    S.scores    = { [MY_ID]: 0 };
-    S.phase     = 'waiting';
-    S.chatLog   = [];
-    S.roomCode  = randCode();
-    S.roomName  = 'Sala sem nome';
-
+    S.name = name; S.isHost = true; S.myColorIdx = 0;
+    S.players = [{ id: MY_ID, name, colorIdx: 0 }];
+    S.scores = { [MY_ID]: 0 };
+    S.phase = 'waiting'; S.chatLog = [];
+    S.roomCode = randCode(); S.roomName = 'Sala sem nome';
     joinChannel(S.roomCode);
-    // Listen for joins and claims on the host side
-    channel.on('broadcast', { event: 'state' }, ({ payload }) => onRoomState(payload));
-
     showScreen('screen-waiting');
     document.getElementById('displayCode').textContent = S.roomCode;
-    renderWaiting();
-    announceRoom();
+    renderWaiting(); announceRoom();
     showToast('Sala criada! Código: ' + S.roomCode);
   });
 
   document.getElementById('btnJoin').addEventListener('click', () => {
+    const name = document.getElementById('playerName').value.trim();
     const code = document.getElementById('joinCode').value.trim().toUpperCase();
-    joinRoom(code);
+    if (!name) return focusShake('playerName');
+    if (code.length !== 4) return focusShake('joinCode');
+    localStorage.setItem('findit_name', name);
+    S.name = name; S.myColorIdx = (Math.random() * COLORS.length) | 0;
+    doJoinRoom(code);
   });
 
   document.getElementById('btnRefreshLobby').addEventListener('click', () => {
@@ -720,53 +763,47 @@ window.addEventListener('DOMContentLoaded', async () => {
     setTimeout(renderLobbyList, 300);
   });
 
-  // ── Waiting ──
+  // ── WAITING ──
   document.getElementById('btnCopyCode').addEventListener('click', () => {
     navigator.clipboard.writeText(S.roomCode).then(() => showToast('Código copiado!'));
   });
-
   document.getElementById('btnEditRoomName').addEventListener('click', () => {
     document.getElementById('roomNameInput').value = S.roomName === 'Sala sem nome' ? '' : S.roomName;
     document.getElementById('roomNameEditRow').classList.remove('hidden');
     document.getElementById('roomNameInput').focus();
   });
-
   document.getElementById('btnSaveRoomName').addEventListener('click', () => {
-    const val = document.getElementById('roomNameInput').value.trim();
-    setRoomName(val || 'Sala sem nome');
+    setRoomName(document.getElementById('roomNameInput').value);
     document.getElementById('roomNameEditRow').classList.add('hidden');
   });
-
   document.getElementById('roomNameInput').addEventListener('keydown', e => {
     if (e.key === 'Enter') document.getElementById('btnSaveRoomName').click();
   });
-
   document.getElementById('btnStartGame').addEventListener('click', () => {
     if (S.players.length < 2) return showToast('Precisa de pelo menos 2 jogadores!');
     hostStartGame();
   });
-
   document.getElementById('btnLeaveWaiting').addEventListener('click', leaveRoom);
 
-  // ── Chat ──
+  // ── CHAT ──
   const chatInput = document.getElementById('chatInput');
   document.getElementById('chatSend').addEventListener('click', () => { sendChat(chatInput.value); chatInput.value = ''; });
   chatInput.addEventListener('keydown', e => { if (e.key==='Enter') { sendChat(chatInput.value); chatInput.value=''; } });
 
-  // ── Game Over ──
+  // ── GAME OVER ──
   document.getElementById('btnPlayAgain').addEventListener('click', () => {
     S.chatLog = []; document.getElementById('chatMessages').innerHTML = '';
     hostStartGame();
   });
   document.getElementById('btnBackMenu').addEventListener('click', leaveRoom);
 
-  // ── Kick modals ──
+  // ── MODALS ──
   document.getElementById('btnVoteSentClose').addEventListener('click', () => hideModal('modalVoteSent'));
-  document.getElementById('btnKickedOk').addEventListener('click', () => {
-    hideModal('modalKicked');
-    leaveRoom();
-  });
+  document.getElementById('btnKickedOk').addEventListener('click', () => { hideModal('modalKicked'); leaveRoom(); });
+  document.getElementById('btnCancelJoin').addEventListener('click', () => { hideModal('modalJoinWait'); if (channel){channel.unsubscribe();channel=null;} });
+  document.getElementById('btnJoinDeniedOk').addEventListener('click', () => hideModal('modalJoinDenied'));
+  document.getElementById('btnDisconnectOk').addEventListener('click', () => hideModal('modalDisconnected'));
 
-  // Periodic lobby announce (host)
-  setInterval(() => { if (S.isHost && S.phase === 'waiting') announceRoom(); }, 10000);
+  // ── Keep lobby alive ──
+  setInterval(() => { if (S.isHost && S.phase==='waiting') announceRoom(); }, 10000);
 });
