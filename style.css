@@ -206,7 +206,7 @@ input::placeholder { color: var(--text3); }
 
 /* ── GAME MAIN ── */
 .game-main { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-.game-top-bar { padding: .6rem 1.2rem; display: flex; align-items: center; gap: .75rem; border-bottom: 1px solid rgba(162,89,255,.1); flex-shrink: 0; flex-wrap: wrap; }
+.game-top-bar { padding: .55rem 1.1rem; display: flex; align-items: center; gap: .6rem; border-bottom: 1px solid rgba(162,89,255,.1); flex-shrink: 0; flex-wrap: wrap; }
 .gtb-room { font-size: .75rem; color: var(--text3); flex: 1; } .gtb-room strong { color: var(--purple2); }
 .gtb-mode { font-size: .72rem; font-weight: 800; background: rgba(162,89,255,.15); color: var(--purple2); padding: 2px 10px; border-radius: 20px; border: 1px solid rgba(162,89,255,.25); white-space: nowrap; }
 .gtb-turn { font-size: .75rem; color: var(--text2); }
@@ -220,33 +220,72 @@ input::placeholder { color: var(--text3); }
 .timer-wrap.urgent #timerCircle { stroke: var(--danger); }
 @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
 
-/* ── GAME ARENA ── */
+/* ══════════════════════════════════════════════════
+   GAME ARENA — opponents surround center column
+══════════════════════════════════════════════════ */
 .game-arena {
-  flex: 1; display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  gap: .6rem; padding: .75rem;
-  overflow: hidden; min-height: 0;
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  min-height: 0;
 }
 
-/* ── FACE-DOWN OPPONENT CARDS — SQUARE ── */
-.opponents-row { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; align-items: center; flex-shrink: 0; }
-.facedown-card { display: flex; flex-direction: column; align-items: center; gap: .3rem; flex-shrink: 0; }
-.facedown-disc {
-  width: 80px; height: 80px;
-  border-radius: 12px;            /* square with rounded corners */
+/* Center column: stacks center card + VS + player card */
+.game-center-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .5rem;
+  z-index: 1;
+}
+
+.center-area { display: flex; flex-direction: column; align-items: center; gap: .3rem; }
+.my-card-area { display: flex; flex-direction: column; align-items: center; gap: .3rem; }
+.card-label { font-size: .62rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text3); }
+.vs-badge { font-family: 'Cinzel Decorative',serif; font-size: .85rem; color: var(--purple2); background: rgba(162,89,255,.1); border: 1px solid rgba(162,89,255,.2); border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+
+/* ── OPPONENT SLOTS — absolute positioned around arena ── */
+.opp-slot {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .35rem;
+  z-index: 2;
+}
+.opp-slot.hidden { display: none; }
+
+/* 6 fixed positions: corners + mid sides */
+.opp-tl { top: 5%;  left: 2%; }
+.opp-tr { top: 5%;  right: 2%; }
+.opp-ml { top: 50%; left: 2%;  transform: translateY(-50%); }
+.opp-mr { top: 50%; right: 2%; transform: translateY(-50%); }
+.opp-bl { bottom: 5%; left: 2%; }
+.opp-br { bottom: 5%; right: 2%; }
+
+/* Opponent face-down card image */
+.facedown-card {
+  display: flex; flex-direction: column; align-items: center; gap: .4rem;
+}
+.facedown-img {
+  width: 120px;
+  height: 160px;
+  object-fit: cover;
+  border-radius: 12px;
   border: 2px solid rgba(162,89,255,.4);
-  box-shadow: 0 0 16px rgba(162,89,255,.2);
-  display: flex; align-items: center; justify-content: center;
-  overflow: hidden; background: rgba(22,11,48,.8);
-  flex-shrink: 0;
+  box-shadow: 0 4px 20px rgba(0,0,0,.5), 0 0 16px rgba(162,89,255,.2);
+  display: block;
+  background: rgba(22,11,48,.8);
 }
-.facedown-disc img { width: 72px; height: 72px; object-fit: contain; border-radius: 8px; }
-.facedown-name { font-size: .65rem; color: var(--text2); font-weight: 700; text-align: center; max-width: 80px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.center-area { display: flex; flex-direction: column; align-items: center; gap: .3rem; flex-shrink: 0; }
-.my-card-area { display: flex; flex-direction: column; align-items: center; gap: .3rem; flex-shrink: 0; }
-.card-label { font-size: .65rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text3); }
-.vs-badge { font-family: 'Cinzel Decorative',serif; font-size: .85rem; color: var(--purple2); background: rgba(162,89,255,.1); border: 1px solid rgba(162,89,255,.2); border-radius: 50%; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.facedown-name {
+  font-size: .75rem; font-weight: 800; color: var(--text);
+  text-align: center; max-width: 130px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-shadow: 0 1px 4px rgba(0,0,0,.8);
+}
 
 /* ── DOBBLE CARDS — circular center, square player card ── */
 .dobble-card {
@@ -254,26 +293,26 @@ input::placeholder { color: var(--text3); }
   transition: box-shadow .2s, border-color .2s, transform .2s;
 }
 
-/* Center card: stays circular */
+/* Center card: circular, bigger */
 .center-card {
-  width: 190px; height: 190px; border-radius: 50%;
+  width: 240px; height: 240px; border-radius: 50%;
   background: radial-gradient(circle,#ffffff 0%,#f0e8ff 100%);
-  border: 4px solid rgba(56,237,228,.6);
-  box-shadow: 0 0 40px rgba(56,237,228,.25);
+  border: 4px solid rgba(56,237,228,.7);
+  box-shadow: 0 0 50px rgba(56,237,228,.35);
 }
 
 /* Player card: SQUARE, bigger */
 .player-card {
-  width: 220px; height: 220px;
-  border-radius: 20px;            /* square with rounded corners */
+  width: 270px; height: 270px;
+  border-radius: 20px;
   background: linear-gradient(145deg, #ffffff 0%, #f5eeff 100%);
-  border: 4px solid rgba(245,200,66,.7);
-  box-shadow: 0 0 40px rgba(245,200,66,.25), 0 8px 32px rgba(0,0,0,.3);
+  border: 4px solid rgba(245,200,66,.8);
+  box-shadow: 0 0 50px rgba(245,200,66,.3), 0 8px 32px rgba(0,0,0,.3);
   cursor: pointer;
 }
-.player-card:hover { box-shadow: 0 0 60px rgba(245,200,66,.5), 0 8px 32px rgba(0,0,0,.3); transform: scale(1.02); }
+.player-card:hover { box-shadow: 0 0 70px rgba(245,200,66,.55), 0 8px 32px rgba(0,0,0,.3); transform: scale(1.02); }
 .player-card.blocked { pointer-events: none; }
-.player-card.wrong { border-color: var(--danger) !important; box-shadow: 0 0 50px rgba(255,59,59,.6) !important; animation: shake .4s ease; }
+.player-card.wrong { border-color: var(--danger) !important; box-shadow: 0 0 60px rgba(255,59,59,.7) !important; animation: shake .4s ease; }
 @keyframes shake { 0%,100%{transform:rotate(0)} 20%{transform:rotate(-2deg)} 40%{transform:rotate(2deg)} 60%{transform:rotate(-1.5deg)} 80%{transform:rotate(1.5deg)} }
 
 /* Symbol cells — works for both circle and square cards */
@@ -439,15 +478,15 @@ input::placeholder { color: var(--text3); }
   .panel-score { border-right: none; border-bottom: 1px solid rgba(162,89,255,.12); max-height: 110px; }
   .score-list { flex-direction: row; flex-wrap: wrap; }
   .panel-chat { max-height: 175px; border-left: none; border-top: 1px solid rgba(162,89,255,.12); }
-  .center-card { width: 160px; height: 160px; }
-  .player-card { width: 180px; height: 180px; }
-  .madness-card { width: 280px; height: 280px; }
-  .facedown-disc { width: 60px; height: 60px; }
-  .facedown-disc img { width: 52px; height: 52px; }
+  .center-card { width: 180px; height: 180px; }
+  .player-card { width: 200px; height: 200px; }
+  .facedown-img { width: 80px; height: 106px; }
+  .opp-tl, .opp-tr, .opp-ml, .opp-mr, .opp-bl, .opp-br { position: static; transform: none; }
+  .game-arena { flex-wrap: wrap; overflow-y: auto; gap: .5rem; padding: .5rem; }
 }
 @media (max-width: 600px) {
-  .center-card { width: 140px; height: 140px; }
-  .player-card { width: 160px; height: 160px; }
-  .madness-card { width: 240px; height: 240px; }
+  .center-card { width: 150px; height: 150px; }
+  .player-card { width: 175px; height: 175px; }
   .home-card { padding: 1.1rem; }
+  .facedown-img { width: 65px; height: 87px; }
 }

@@ -727,22 +727,26 @@ function renderGame() {
 }
 
 function renderOpponents() {
-  const row = document.getElementById('opponentsRow');
-  if (!row) return;
+  // Fill the 6 fixed slots with opponent cards; hide unused slots
   const others = S.players.filter(p => p.id !== MY_ID);
-  row.innerHTML = '';
-  others.forEach(p => {
-    const div = document.createElement('div');
-    div.className = 'facedown-card';
-    // Use carta.png for the face-down card image
-    div.innerHTML = `
-      <div class="facedown-disc">
-        <img src="${CARTA_URL}" alt="" onerror="this.src='${LOGO_URL}'" />
+  for (let i = 0; i < 6; i++) {
+    const slot = document.getElementById('oppSlot' + i);
+    if (!slot) continue;
+    if (i >= others.length) {
+      slot.classList.add('hidden');
+      slot.innerHTML = '';
+      continue;
+    }
+    const p = others[i];
+    slot.classList.remove('hidden');
+    slot.innerHTML = `
+      <div class="facedown-card">
+        <img class="facedown-img" src="${CARTA_URL}" alt="${esc(p.name)}"
+             onerror="this.src='${LOGO_URL}'" />
+        <div class="facedown-name">${esc(p.name)}</div>
       </div>
-      <div class="facedown-name">${esc(p.name)}</div>
     `;
-    row.appendChild(div);
-  });
+  }
 }
 
 function renderScores(listId = 'scoreList') {

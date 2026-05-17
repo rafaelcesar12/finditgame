@@ -130,7 +130,6 @@
           <span class="gtb-room"><span id="gtbRoomName">FIND IT!</span>&nbsp;·&nbsp;<strong id="gtbCode">----</strong></span>
           <span class="gtb-mode" id="gtbMode">Normal</span>
           <span class="gtb-turn" id="gtbStatus">Jogo em andamento</span>
-          <!-- Timer (Tempo mode) -->
           <div class="timer-wrap hidden" id="timerWrap">
             <div class="timer-ring">
               <svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="3"/><circle id="timerCircle" cx="22" cy="22" r="18" fill="none" stroke="#f5c842" stroke-width="3" stroke-dasharray="113" stroke-dashoffset="0" stroke-linecap="round" transform="rotate(-90 22 22)"/></svg>
@@ -138,17 +137,31 @@
             <span class="timer-text" id="timerText">3:00</span>
           </div>
         </div>
+
+        <!-- Full arena: opponents surround the center game -->
         <div class="game-arena" id="gameArena">
-          <div class="opponents-row" id="opponentsRow"></div>
-          <div class="center-area">
-            <div class="card-label">Carta Central</div>
-            <div class="dobble-card center-card" id="centerCard"></div>
+
+          <!-- Opponent slots: top-left, top-right, mid-left, mid-right, bot-left, bot-right -->
+          <div class="opp-slot opp-tl hidden" id="oppSlot0"></div>
+          <div class="opp-slot opp-tr hidden" id="oppSlot1"></div>
+          <div class="opp-slot opp-ml hidden" id="oppSlot2"></div>
+          <div class="opp-slot opp-mr hidden" id="oppSlot3"></div>
+          <div class="opp-slot opp-bl hidden" id="oppSlot4"></div>
+          <div class="opp-slot opp-br hidden" id="oppSlot5"></div>
+
+          <!-- Center column: center card + player card -->
+          <div class="game-center-col">
+            <div class="center-area">
+              <div class="card-label">Carta Central</div>
+              <div class="dobble-card center-card" id="centerCard"></div>
+            </div>
+            <div class="vs-badge">VS</div>
+            <div class="my-card-area">
+              <div class="card-label">Sua Carta — ache o símbolo igual!</div>
+              <div class="dobble-card player-card" id="playerCard"></div>
+            </div>
           </div>
-          <div class="vs-badge" id="vsBadge">VS</div>
-          <div class="my-card-area">
-            <div class="card-label">Sua Carta — ache o símbolo igual!</div>
-            <div class="dobble-card player-card" id="playerCard"></div>
-          </div>
+
         </div>
       </main>
       <aside class="panel panel-chat">
