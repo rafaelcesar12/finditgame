@@ -333,15 +333,7 @@ input::placeholder { color: var(--text3); }
 .madness-cell.removed {
   opacity: .12; pointer-events: none; filter: grayscale(1);
 }
-.madness-cell.highlighted {
-  animation: highlightCell .55s ease-in-out infinite alternate;
-  border-color: var(--gold);
-  background: rgba(245,200,66,.18);
-}
-@keyframes highlightCell {
-  from { box-shadow: 0 0 8px rgba(245,200,66,.6); transform: scale(1.05); }
-  to   { box-shadow: 0 0 24px rgba(245,200,66,1); transform: scale(1.15); }
-}
+/* .madness-cell.highlighted intentionally removed — no hints in Madness mode! */
 
 /* Legacy symbol styles still used by normal/tempo cards */
 .card-symbol.removed { opacity: .15; pointer-events: none; }

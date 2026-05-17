@@ -577,7 +577,9 @@ function hostStartMadness() {
   const symMap        = shuffle([...SYMBOL_POOL]);
   S.madnessCard       = symMap;              // all 57 shuffled symbols
   S.madnessRemaining  = [...symMap];         // symbols still to find
-  S.madnessTarget     = S.madnessRemaining[0]; // first target
+  // Pick first target randomly
+  const firstIdx = Math.floor(Math.random() * S.madnessRemaining.length);
+  S.madnessTarget = S.madnessRemaining[firstIdx];
   S.timerEnd          = null;
 
   hostBroadcastState({ phase: 'playing' });
@@ -627,7 +629,9 @@ function advanceMadness(winnerId, foundSymbol) {
   S.madnessRemaining = S.madnessRemaining.filter(s => s !== foundSymbol);
 
   if (S.madnessRemaining.length > 0) {
-    S.madnessTarget = S.madnessRemaining[0];
+    // Pick RANDOM next target from remaining symbols
+    const randIdx = Math.floor(Math.random() * S.madnessRemaining.length);
+    S.madnessTarget = S.madnessRemaining[randIdx];
     hostBroadcastState({ phase: 'playing', lastMatch: { id: winnerId, name: nameof(winnerId) } });
   } else {
     // All symbols found!
@@ -684,10 +688,10 @@ function renderMadness() {
 
   S.madnessCard.forEach((sym) => {
     const isRemoved = !S.madnessRemaining.includes(sym);
-    const isTarget  = sym === S.madnessTarget;
+    // No highlight — player must find the symbol by themselves!
 
     const cell = document.createElement('div');
-    cell.className = 'madness-cell' + (isRemoved ? ' removed' : '') + (isTarget ? ' highlighted' : '');
+    cell.className = 'madness-cell' + (isRemoved ? ' removed' : '');
     cell.dataset.sym = sym;
     cell.textContent = sym;
     cell.title = isTarget ? 'Este é o símbolo!' : sym;
