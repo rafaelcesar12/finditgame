@@ -12,6 +12,9 @@
 const SUPABASE_URL  = window.SUPABASE_URL  || 'https://zqqcaqwopkiyekmezglw.supabase.co';
 const SUPABASE_ANON = window.SUPABASE_ANON || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpxcWNhcXdvcGtpeWVrbWV6Z2x3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4ODQ1MzMsImV4cCI6MjA5NDQ2MDUzM30.rAe4lPkYAIqf7IAYH3ohsPWCAS78CtwsfNiUcZq7Dus';
 
+// Logo hospedado no GitHub (raw) — sem necessidade de base64
+const LOGO_URL = 'https://raw.githubusercontent.com/rafaelcesar12/finditgame/420d140cb61a117816d9e5e852011ee9b24783e0/logo.png';
+
 // ─── SUPABASE ───────────────────────────────────────────────
 let sb           = null;
 let channel      = null;
@@ -504,7 +507,7 @@ function renderOpponents() {
     div.className = 'facedown-card';
     div.innerHTML = `
       <div class="facedown-disc">
-        <img src="${window.LOGO_SMALL_BASE64 || ''}" alt="FIND IT!" />
+        <img src="${LOGO_URL}" alt="FIND IT!" />
       </div>
       <div class="facedown-name">${esc(p.name)}</div>
     `;
@@ -706,13 +709,11 @@ function focusShake(id) {
 // ─── BOOT ────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', async () => {
 
-  // Set logo images from embedded base64
-  if (window.LOGO_BASE64) {
-    const splashLogo = document.getElementById('splashLogo');
-    const homeLogo   = document.getElementById('homeLogo');
-    if (splashLogo) splashLogo.src = window.LOGO_BASE64;
-    if (homeLogo)   homeLogo.src   = window.LOGO_BASE64;
-  }
+  // Set logo images from GitHub
+  ["splashLogo", "homeLogo"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.src = LOGO_URL;
+  });
 
   await sleep(1800);
 
