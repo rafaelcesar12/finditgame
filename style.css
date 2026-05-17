@@ -60,7 +60,8 @@ body { font-family: 'Nunito', sans-serif; background: var(--bg); color: var(--te
 #screen-home { display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 20%, #2a0f5c 0%, #0d0720 70%); overflow-y: auto; }
 .home-wrap { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 1rem; padding: 1.5rem 1rem; width: 100%; max-width: 460px; min-height: 100%; justify-content: center; }
 .home-header { text-align: center; }
-.home-logo-img { width: 120px; height: 120px; object-fit: contain; animation: float 3s ease-in-out infinite; border-radius: 18px; display: block; margin: 0 auto .5rem; }
+.home-logo-img { width: 120px; height: 120px; object-fit: contain; animation: float 3s ease-in-out infinite; border-radius: 18px; display: block; margin: 0 auto .5rem; background: rgba(162,89,255,.08); }
+.home-logo-img[src=""] { display: none !important; }
 .game-title { font-family: 'Cinzel Decorative', serif; font-size: clamp(1.8rem,7vw,2.8rem); color: var(--gold2); text-shadow: 0 0 40px rgba(255,215,0,.5); letter-spacing: .1em; line-height: 1; margin: .3rem 0; }
 .game-tagline { color: var(--text2); font-size: .9rem; }
 .home-card { width: 100%; background: rgba(22,11,48,.88); border: 1px solid rgba(162,89,255,.2); border-radius: var(--rad-xl); padding: 1.5rem; backdrop-filter: blur(20px); box-shadow: 0 20px 60px rgba(0,0,0,.4); }
@@ -283,33 +284,69 @@ input::placeholder { color: var(--text3); }
 .player-card .card-symbol:hover { transform: scale(1.2) !important; }
 
 /* ── MADNESS MODE ── */
-.madness-arena { justify-content: center; gap: 1rem; }
-.madness-target {
-  display: flex; flex-direction: column; align-items: center; gap: .3rem;
-  background: rgba(22,11,48,.85); border: 2px solid var(--gold);
-  border-radius: var(--rad-xl); padding: .75rem 2rem;
-  box-shadow: 0 0 30px rgba(245,200,66,.2);
-  flex-shrink: 0;
+.madness-arena {
+  justify-content: flex-start !important;
+  align-items: center;
+  gap: .75rem;
+  overflow-y: auto !important;
+  padding: .75rem 1rem !important;
 }
-.target-label { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text3); }
-.target-symbol { font-size: 3rem; animation: popIn .3s ease; line-height: 1; }
+
+.madness-target {
+  display: flex; flex-direction: row; align-items: center; gap: .75rem;
+  background: rgba(22,11,48,.9); border: 2px solid var(--gold);
+  border-radius: var(--rad-xl); padding: .6rem 1.5rem;
+  box-shadow: 0 0 30px rgba(245,200,66,.25);
+  flex-shrink: 0; width: 100%; max-width: 700px;
+  justify-content: center;
+}
+.target-label { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text3); }
+.target-symbol { font-size: 2.8rem; animation: popIn .3s ease; line-height: 1; }
 @keyframes popIn { from{transform:scale(.3);opacity:0} to{transform:scale(1);opacity:1} }
 
-.madness-card-wrap { display: flex; flex-direction: column; align-items: center; gap: .35rem; flex-shrink: 0; }
+.madness-card-wrap { display: flex; flex-direction: column; align-items: center; gap: .35rem; width: 100%; flex-shrink: 0; }
+
+/* Madness card = grid rectangle, NOT a circle */
+/* Styles are applied inline by JS via grid */
 .madness-card {
-  width: clamp(300px, 45vw, 480px);
-  height: clamp(300px, 45vw, 480px);
-  border-radius: 50%;
-  background: radial-gradient(circle,#ffffff 0%,#f0e8ff 100%);
-  border: 5px solid rgba(162,89,255,.6);
-  box-shadow: 0 0 60px rgba(162,89,255,.3);
-  cursor: pointer;
+  width: 100%; max-width: 700px;
+  /* circle styles removed — grid applied by JS */
 }
 
-/* Madness symbol: removed = faded */
+/* Grid cell for each madness symbol */
+.madness-cell {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 2.2rem; line-height: 1;
+  border-radius: 12px;
+  padding: 8px 4px;
+  transition: transform .1s, background .15s, opacity .3s;
+  user-select: none;
+  min-height: 56px;
+  background: rgba(255,255,255,.6);
+  border: 2px solid transparent;
+}
+.madness-cell:not(.removed):hover {
+  transform: scale(1.2);
+  background: rgba(162,89,255,.15);
+  border-color: rgba(162,89,255,.4);
+}
+.madness-cell.removed {
+  opacity: .12; pointer-events: none; filter: grayscale(1);
+}
+.madness-cell.highlighted {
+  animation: highlightCell .55s ease-in-out infinite alternate;
+  border-color: var(--gold);
+  background: rgba(245,200,66,.18);
+}
+@keyframes highlightCell {
+  from { box-shadow: 0 0 8px rgba(245,200,66,.6); transform: scale(1.05); }
+  to   { box-shadow: 0 0 24px rgba(245,200,66,1); transform: scale(1.15); }
+}
+
+/* Legacy symbol styles still used by normal/tempo cards */
 .card-symbol.removed { opacity: .15; pointer-events: none; }
 .card-symbol.highlighted { animation: highlight .6s ease-in-out infinite alternate; }
-@keyframes highlight { from{filter:drop-shadow(0 0 6px rgba(245,200,66,.8))} to{filter:drop-shadow(0 0 16px rgba(245,200,66,1)) brightness(1.1)} }
+@keyframes highlight { from{filter:drop-shadow(0 0 6px rgba(245,200,66,.8))} to{filter:drop-shadow(0 0 16px rgba(245,200,66,1))} }
 
 /* ── CHAT ── */
 .panel-chat { display: flex; flex-direction: column; }

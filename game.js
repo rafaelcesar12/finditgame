@@ -642,53 +642,62 @@ function renderMadness() {
   const rn = document.getElementById('madnessRoomName');
   if (rn) rn.textContent = S.roomName;
 
-  // Target display
+  // Target display — animate on change
   const tgt = document.getElementById('targetSymbol');
   if (tgt && S.madnessTarget) {
+    if (tgt.textContent !== S.madnessTarget) {
+      tgt.style.animation = 'none';
+      requestAnimationFrame(() => { tgt.style.animation = ''; });
+    }
     tgt.textContent = S.madnessTarget;
-    tgt.style.animation = 'none';
-    requestAnimationFrame(() => { tgt.style.animation = ''; });
   }
 
   // Symbol count
   const sc = document.getElementById('madnessSymCount');
   if (sc) sc.textContent = S.madnessRemaining.length;
 
-  // Render big card
+  // Render big GRID card — each symbol in its own cell, big and clickable
   const cardEl = document.getElementById('madnessCard');
-  if (cardEl && S.madnessCard.length) {
-    cardEl.innerHTML = '';
-    const pos = madnessPositions(S.madnessCard.length);
-    const elW = cardEl.offsetWidth || 420;
+  if (!cardEl || !S.madnessCard.length) return;
 
-    S.madnessCard.forEach((sym, i) => {
-      const p    = pos[i] || { cx: 50, cy: 50, r: 8 };
-      const isRemoved = !S.madnessRemaining.includes(sym);
-      const isTarget  = sym === S.madnessTarget;
-      const cx = Math.max(p.r + 2, Math.min(100 - p.r - 2, p.cx));
-      const cy = Math.max(p.r + 2, Math.min(100 - p.r - 2, p.cy));
-      const pxSz = p.r * 1.7 * elW / 100;
+  cardEl.innerHTML = '';
+  // Use CSS grid directly on the element
+  const n = S.madnessCard.length;
+  // ~8 columns looks great for 57 symbols (7 rows of ~8)
+  const cols = 8;
+  cardEl.style.cssText = `
+    display: grid;
+    grid-template-columns: repeat(${cols}, 1fr);
+    gap: 6px;
+    padding: 16px;
+    background: linear-gradient(145deg, #ffffff, #f0e8ff);
+    border-radius: 20px;
+    border: 4px solid rgba(162,89,255,.5);
+    box-shadow: 0 0 60px rgba(162,89,255,.3);
+    width: 100%;
+    max-width: 700px;
+    overflow-y: auto;
+    position: static;
+    height: auto;
+    cursor: default;
+  `;
 
-      const d = document.createElement('div');
-      d.className = 'card-symbol' + (isRemoved ? ' removed' : '') + (isTarget ? ' highlighted' : '');
-      d.dataset.sym = sym;
-      d.style.cssText = `left:${cx-p.r}%;top:${cy-p.r}%;width:${p.r*2}%;height:${p.r*2}%;font-size:${pxSz}px;line-height:1;`;
-      d.textContent = sym;
-      if (!isRemoved) {
-        d.addEventListener('click', () => handleMadnessClick(sym, d));
-      }
-      cardEl.appendChild(d);
-    });
+  S.madnessCard.forEach((sym) => {
+    const isRemoved = !S.madnessRemaining.includes(sym);
+    const isTarget  = sym === S.madnessTarget;
 
-    requestAnimationFrame(() => {
-      const w = cardEl.offsetWidth;
-      if (!w) return;
-      cardEl.querySelectorAll('.card-symbol').forEach((d, i) => {
-        const p = pos[i] || { cx: 50, cy: 50, r: 8 };
-        d.style.fontSize = (p.r * 1.7 * w / 100) + 'px';
-      });
-    });
-  }
+    const cell = document.createElement('div');
+    cell.className = 'madness-cell' + (isRemoved ? ' removed' : '') + (isTarget ? ' highlighted' : '');
+    cell.dataset.sym = sym;
+    cell.textContent = sym;
+    cell.title = isTarget ? 'Este é o símbolo!' : sym;
+
+    if (!isRemoved) {
+      cell.style.cursor = 'pointer';
+      cell.addEventListener('click', () => handleMadnessClick(sym, cell));
+    }
+    cardEl.appendChild(cell);
+  });
 
   renderScores('madnessScoreList');
   scrollChatBottom('madnessChatMessages');
@@ -946,11 +955,47 @@ function leaveRoom() {
 
 // ─── BOOT ────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', async () => {
-  // Set logos
-  ['splashLogo','homeLogo'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.src = LOGO_URL;
-  });
+  // Set logos — try primary URL, show text fallback if image fails
+  const logoUrls = [
+    LOGO_URL,
+    'https://raw.githubusercontent.com/rafaelcesar12/finditgame/main/logo.png',
+    'https://raw.githubusercontent.com/rafaelcesar12/finditgame/420d140cb61a117816d9e5e852011ee9b24783e0/logo.png',
+  ];
+  function tryLoadLogo(ids, urlIndex = 0) {
+    if (urlIndex >= logoUrls.length) {
+      // All URLs failed — show inline SVG fallback crystal ball logo
+      ids.forEach(id => {
+        const e = document.getElementById(id);
+        if (!e) return;
+        // Replace img with an inline SVG that looks like a logo placeholder
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+          <defs>
+            <radialGradient id="bg" cx="50%" cy="40%" r="50%">
+              <stop offset="0%" stop-color="#7c3aed"/>
+              <stop offset="100%" stop-color="#2d0e6e"/>
+            </radialGradient>
+          </defs>
+          <circle cx="60" cy="55" r="50" fill="url(#bg)" stroke="#f5c842" stroke-width="3"/>
+          <text x="60" y="50" text-anchor="middle" font-size="36" fill="white">🔮</text>
+          <text x="60" y="80" text-anchor="middle" font-size="11" font-weight="bold" fill="#f5c842" font-family="sans-serif">FIND IT!</text>
+          <rect x="20" y="105" width="80" height="12" rx="6" fill="#4c1d95"/>
+          <text x="60" y="115" text-anchor="middle" font-size="8" fill="#f5c842" font-family="sans-serif">FIND IT!</text>
+        </svg>`;
+        const blob = new Blob([svg], {type:'image/svg+xml'});
+        e.src = URL.createObjectURL(blob);
+        e.style.display = '';
+      });
+      return;
+    }
+    ids.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.onerror = () => tryLoadLogo(ids, urlIndex + 1);
+      el.onload  = () => { el.style.display = ''; };
+      el.src = logoUrls[urlIndex];
+    });
+  }
+  tryLoadLogo(['splashLogo','homeLogo']);
 
   await sleep(1800);
 
