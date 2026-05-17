@@ -641,66 +641,47 @@ function advanceMadness(winnerId, foundSymbol) {
 }
 
 function renderMadness() {
-  const el = document.getElementById('madnessCode');
-  if (el) el.textContent = S.roomCode;
-  const rn = document.getElementById('madnessRoomName');
-  if (rn) rn.textContent = S.roomName;
+  // Header info
+  const elCode = document.getElementById('madnessCode');
+  if (elCode) elCode.textContent = S.roomCode;
+  const elRoom = document.getElementById('madnessRoomName');
+  if (elRoom) elRoom.textContent = S.roomName;
 
-  // Target display — animate on change
+  // Target symbol display
   const tgt = document.getElementById('targetSymbol');
   if (tgt && S.madnessTarget) {
-    if (tgt.textContent !== S.madnessTarget) {
-      tgt.style.animation = 'none';
-      requestAnimationFrame(() => { tgt.style.animation = ''; });
-    }
     tgt.textContent = S.madnessTarget;
   }
 
-  // Symbol count
+  // Remaining count
   const sc = document.getElementById('madnessSymCount');
-  if (sc) sc.textContent = S.madnessRemaining.length;
+  if (sc) sc.textContent = S.madnessRemaining ? S.madnessRemaining.length : 0;
 
-  // Render big GRID card — each symbol in its own cell, big and clickable
-  const cardEl = document.getElementById('madnessCard');
-  if (!cardEl || !S.madnessCard.length) return;
+  // Build the grid
+  const wrapper = document.getElementById('madnessCard');
+  if (!wrapper) return;
+  if (!S.madnessCard || !S.madnessCard.length) return;
 
-  cardEl.innerHTML = '';
-  // Use CSS grid directly on the element
-  const n = S.madnessCard.length;
-  // ~8 columns looks great for 57 symbols (7 rows of ~8)
-  const cols = 8;
-  cardEl.style.cssText = `
-    display: grid;
-    grid-template-columns: repeat(${cols}, 1fr);
-    gap: 6px;
-    padding: 16px;
-    background: linear-gradient(145deg, #ffffff, #f0e8ff);
-    border-radius: 20px;
-    border: 4px solid rgba(162,89,255,.5);
-    box-shadow: 0 0 60px rgba(162,89,255,.3);
-    width: 100%;
-    max-width: 700px;
-    overflow-y: auto;
-    position: static;
-    height: auto;
-    cursor: default;
-  `;
+  // Clear and reset element — remove any inherited dobble-card inline styles
+  wrapper.innerHTML = '';
+  wrapper.removeAttribute('style');
+  wrapper.className = 'madness-grid';   // use a fresh class, not madness-card
 
   S.madnessCard.forEach((sym) => {
-    const isRemoved = !S.madnessRemaining.includes(sym);
-    // No highlight — player must find the symbol by themselves!
+    const isRemoved = !S.madnessRemaining || !S.madnessRemaining.includes(sym);
 
-    const cell = document.createElement('div');
+    const cell = document.createElement('button');
+    cell.type = 'button';
     cell.className = 'madness-cell' + (isRemoved ? ' removed' : '');
-    cell.dataset.sym = sym;
     cell.textContent = sym;
-    cell.title = isTarget ? 'Este é o símbolo!' : sym;
+    cell.setAttribute('aria-label', sym);
 
     if (!isRemoved) {
-      cell.style.cursor = 'pointer';
       cell.addEventListener('click', () => handleMadnessClick(sym, cell));
+    } else {
+      cell.disabled = true;
     }
-    cardEl.appendChild(cell);
+    wrapper.appendChild(cell);
   });
 
   renderScores('madnessScoreList');

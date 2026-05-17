@@ -286,59 +286,95 @@ input::placeholder { color: var(--text3); }
 /* ── MADNESS MODE ── */
 .madness-arena {
   justify-content: flex-start !important;
-  align-items: center;
-  gap: .75rem;
+  align-items: center !important;
+  gap: .75rem !important;
   overflow-y: auto !important;
   padding: .75rem 1rem !important;
+  flex-direction: column !important;
 }
 
+/* "Encontre:" bar at top */
 .madness-target {
   display: flex; flex-direction: row; align-items: center; gap: .75rem;
   background: rgba(22,11,48,.9); border: 2px solid var(--gold);
   border-radius: var(--rad-xl); padding: .6rem 1.5rem;
   box-shadow: 0 0 30px rgba(245,200,66,.25);
-  flex-shrink: 0; width: 100%; max-width: 700px;
+  flex-shrink: 0; width: 100%; max-width: 740px;
   justify-content: center;
 }
-.target-label { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text3); }
-.target-symbol { font-size: 2.8rem; animation: popIn .3s ease; line-height: 1; }
-@keyframes popIn { from{transform:scale(.3);opacity:0} to{transform:scale(1);opacity:1} }
+.target-label { font-size: .85rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text3); }
+.target-symbol { font-size: 3rem; line-height: 1; }
 
 .madness-card-wrap { display: flex; flex-direction: column; align-items: center; gap: .35rem; width: 100%; flex-shrink: 0; }
+.card-label { font-size: .65rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text3); }
 
-/* Madness card = grid rectangle, NOT a circle */
-/* Styles are applied inline by JS via grid */
-.madness-card {
-  width: 100%; max-width: 700px;
-  /* circle styles removed — grid applied by JS */
+/* The actual grid — fresh class, no dobble-card inheritance */
+.madness-grid {
+  display: grid !important;
+  grid-template-columns: repeat(8, 1fr) !important;
+  gap: 8px;
+  padding: 18px;
+  background: linear-gradient(145deg, #ffffff 0%, #f0e8ff 100%);
+  border-radius: 20px;
+  border: 4px solid rgba(162,89,255,.5);
+  box-shadow: 0 0 50px rgba(162,89,255,.3);
+  width: 100%;
+  max-width: 740px;
+  position: relative !important;   /* override any inherited position */
+  height: auto !important;
+  overflow: visible;
 }
 
-/* Grid cell for each madness symbol */
+/* Each symbol cell — big, easy to click */
 .madness-cell {
-  display: flex; align-items: center; justify-content: center;
-  font-size: 2.2rem; line-height: 1;
-  border-radius: 12px;
-  padding: 8px 4px;
-  transition: transform .1s, background .15s, opacity .3s;
-  user-select: none;
-  min-height: 56px;
-  background: rgba(255,255,255,.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  line-height: 1;
+  border-radius: 10px;
+  padding: 10px 4px;
+  min-height: 60px;
+  background: rgba(255,255,255,.5);
   border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform .12s, background .15s, opacity .3s;
+  user-select: none;
+  font-family: inherit;
+  /* reset button defaults */
+  outline: none;
+  box-shadow: none;
+  -webkit-appearance: none;
 }
 .madness-cell:not(.removed):hover {
-  transform: scale(1.2);
-  background: rgba(162,89,255,.15);
-  border-color: rgba(162,89,255,.4);
+  transform: scale(1.25);
+  background: rgba(162,89,255,.18);
+  border-color: rgba(162,89,255,.5);
+  z-index: 1;
+}
+.madness-cell:not(.removed):active {
+  transform: scale(1.1);
 }
 .madness-cell.removed {
-  opacity: .12; pointer-events: none; filter: grayscale(1);
+  opacity: .1;
+  filter: grayscale(1);
+  cursor: default;
 }
-/* .madness-cell.highlighted intentionally removed — no hints in Madness mode! */
 
-/* Legacy symbol styles still used by normal/tempo cards */
+/* Legacy symbol styles used by normal/tempo cards */
 .card-symbol.removed { opacity: .15; pointer-events: none; }
 .card-symbol.highlighted { animation: highlight .6s ease-in-out infinite alternate; }
 @keyframes highlight { from{filter:drop-shadow(0 0 6px rgba(245,200,66,.8))} to{filter:drop-shadow(0 0 16px rgba(245,200,66,1))} }
+
+/* Responsive: fewer columns on smaller screens */
+@media (max-width: 700px) {
+  .madness-grid { grid-template-columns: repeat(6, 1fr) !important; }
+  .madness-cell { font-size: 1.6rem; min-height: 48px; }
+}
+@media (max-width: 480px) {
+  .madness-grid { grid-template-columns: repeat(5, 1fr) !important; }
+  .madness-cell { font-size: 1.4rem; min-height: 44px; }
+}
 
 /* ── CHAT ── */
 .panel-chat { display: flex; flex-direction: column; }
