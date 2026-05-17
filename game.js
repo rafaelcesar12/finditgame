@@ -1,10 +1,10 @@
 /* ============================================================
-   FIND IT! — game.js  v3
-   • Fixed layout (game never scrolls)
-   • Face-down opponent cards with logo + name
-   • Host-approved join from lobby
-   • Disconnect detection + notification
-   • Better symbol placement (safe circle area)
+   FIND IT! — game.js  v4
+   Modes: Normal | Madness | Tempo
+   • Spiral symbol layout (restored)
+   • Square player card + square face-down cards
+   • Timer (Tempo mode, 3 min)
+   • Madness: shared big card, target symbol, symbols vanish
    • Developed by RafK
    ============================================================ */
 
@@ -12,13 +12,13 @@
 const SUPABASE_URL  = window.SUPABASE_URL  || 'https://zqqcaqwopkiyekmezglw.supabase.co';
 const SUPABASE_ANON = window.SUPABASE_ANON || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpxcWNhcXdvcGtpeWVrbWV6Z2x3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4ODQ1MzMsImV4cCI6MjA5NDQ2MDUzM30.rAe4lPkYAIqf7IAYH3ohsPWCAS78CtwsfNiUcZq7Dus';
 
-// Logo hospedado no GitHub (raw) — sem necessidade de base64
-const LOGO_URL = 'https://raw.githubusercontent.com/rafaelcesar12/meus-logos/main/logo.png';
+const LOGO_URL  = 'https://raw.githubusercontent.com/rafaelcesar12/meus-logos/main/logo.png';
+const CARTA_URL = 'https://raw.githubusercontent.com/rafaelcesar12/meus-logos/main/carta.png';
 
 // ─── SUPABASE ───────────────────────────────────────────────
-let sb           = null;
-let channel      = null;
-let lobbySub     = null;
+let sb       = null;
+let channel  = null;
+let lobbySub = null;
 
 function initSupabase() {
   try { sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON); return true; }
@@ -26,7 +26,7 @@ function initSupabase() {
 }
 
 // ─── DOBBLE MATH ────────────────────────────────────────────
-const ORDER = 7;
+const ORDER = 7; // projective plane order → 57 cards, 8 symbols each
 
 function buildDobbleDeck() {
   const cards = [];
@@ -56,7 +56,7 @@ function shuffle(arr) {
   return a;
 }
 
-// ─── SYMBOLS ────────────────────────────────────────────────
+// ─── SYMBOLS (57 unique) ────────────────────────────────────
 const SYMBOL_POOL = [
   '🌸','🌺','🌻','🌹','🌷','🌼','🌿','🍀',
   '🦋','🐝','🦚','🦜','🦢','🦩','🕊️','🦄',
@@ -72,16 +72,27 @@ const SYMBOL_POOL = [
 const MY_ID  = 'pid_' + Math.random().toString(36).slice(2, 10);
 const COLORS  = ['#e74c3c','#e67e22','#2ecc71','#3498db','#9b59b6','#1abc9c'];
 const MEDALS  = ['🥇','🥈','🥉','🏅','🏅','🏅'];
+const MODE_LABELS = { normal: '🃏 Normal', madness: '🌀 Madness', tempo: '⏱️ Tempo' };
+const TEMPO_SECONDS = 180; // 3 minutes
 
 // ─── STATE ──────────────────────────────────────────────────
 let S = {
   name: '', roomCode: '', roomName: 'Sala sem nome',
-  isHost: false, players: [], scores: {}, chatLog: [], phase: 'home',
+  isHost: false, players: [], scores: {}, chatLog: [],
+  phase: 'home', gameMode: 'normal',
+  // Normal / Tempo
   centerCard: [], myCard: [], playerCards: {}, pile: [], deckRemaining: 0,
+  // Madness
+  madnessCard: [], madnessTarget: null, madnessRemaining: [],
+  // Timer
+  timerEnd: null,
   blocked: false, myColorIdx: 0,
 };
 
-// ─── LOBBY CHANNEL ───────────────────────────────────────────
+// Timer state
+let timerInterval = null;
+
+// ─── LOBBY ───────────────────────────────────────────────────
 const LOBBY_CH = 'findit:lobby';
 let knownRooms = {};
 
@@ -97,21 +108,15 @@ function joinLobbyChannel() {
       delete knownRooms[payload.code];
       renderLobbyList();
     })
-    // Join requests forwarded through lobby channel to the host
     .on('broadcast', { event: 'join_request' }, ({ payload }) => {
       if (payload.roomCode !== S.roomCode || !S.isHost) return;
       showJoinRequestModal(payload);
     })
-    // Responses forwarded back to requester
     .on('broadcast', { event: 'join_response' }, ({ payload }) => {
       if (payload.requesterId !== MY_ID) return;
       hideModal('modalJoinWait');
-      if (payload.approved) {
-        // Now actually join
-        doJoinRoom(payload.roomCode);
-      } else {
-        showModal('modalJoinDenied');
-      }
+      if (payload.approved) doJoinRoom(payload.roomCode);
+      else showModal('modalJoinDenied');
     })
     .subscribe();
 }
@@ -120,7 +125,7 @@ function announceRoom() {
   if (!lobbySub || !S.isHost) return;
   lobbySub.send({
     type: 'broadcast', event: 'room_announce',
-    payload: { code: S.roomCode, name: S.roomName, players: S.players.length, maxPlayers: 6, phase: S.phase }
+    payload: { code: S.roomCode, name: S.roomName, players: S.players.length, maxPlayers: 6, phase: S.phase, mode: S.gameMode }
   });
 }
 
@@ -133,17 +138,19 @@ function renderLobbyList() {
   const el = document.getElementById('lobbyList');
   if (!el) return;
   const now = Date.now();
-  Object.keys(knownRooms).forEach(k => { if (now - (knownRooms[k].ts||0) > 30000) delete knownRooms[k]; });
+  Object.keys(knownRooms).forEach(k => { if (now - (knownRooms[k].ts || 0) > 30000) delete knownRooms[k]; });
   const open = Object.values(knownRooms).filter(r => r.phase === 'waiting' && r.players < r.maxPlayers);
   if (!open.length) { el.innerHTML = '<div class="lobby-empty">Nenhuma sala aberta no momento</div>'; return; }
   el.innerHTML = '';
   open.forEach(r => {
+    const modeMap = { normal: '🃏', madness: '🌀', tempo: '⏱️' };
     const row = document.createElement('div');
     row.className = 'lobby-row';
     row.innerHTML = `
       <span class="lobby-row-name">${esc(r.name)}</span>
+      <span class="lobby-row-mode">${modeMap[r.mode]||'🃏'} ${r.mode||'normal'}</span>
       <span class="lobby-row-code">${r.code}</span>
-      <span class="lobby-row-count">${r.players}/${r.maxPlayers} 👤</span>
+      <span class="lobby-row-count">${r.players}/${r.maxPlayers}</span>
       <button class="lobby-row-btn" data-code="${r.code}">Pedir entrada</button>
     `;
     row.querySelector('.lobby-row-btn').addEventListener('click', () => requestJoin(r.code));
@@ -158,8 +165,6 @@ function requestJoin(code) {
   localStorage.setItem('findit_name', name);
   S.name = name;
   S.myColorIdx = (Math.random() * COLORS.length) | 0;
-
-  // Send request through lobby channel
   lobbySub.send({
     type: 'broadcast', event: 'join_request',
     payload: { roomCode: code, requesterId: MY_ID, requesterName: name, colorIdx: S.myColorIdx }
@@ -171,12 +176,7 @@ function showJoinRequestModal(payload) {
   document.getElementById('joinRequesterName').textContent = payload.requesterName;
   document.getElementById('btnJoinApprove').onclick = () => {
     hideModal('modalJoinRequest');
-    // Approve — tell the requester
-    lobbySub.send({
-      type: 'broadcast', event: 'join_response',
-      payload: { requesterId: payload.requesterId, roomCode: S.roomCode, approved: true }
-    });
-    // Pre-add them so they can join immediately
+    lobbySub.send({ type: 'broadcast', event: 'join_response', payload: { requesterId: payload.requesterId, roomCode: S.roomCode, approved: true } });
     if (!S.players.find(x => x.id === payload.requesterId)) {
       S.players.push({ id: payload.requesterId, name: payload.requesterName, colorIdx: payload.colorIdx });
       S.scores[payload.requesterId] = 0;
@@ -188,24 +188,21 @@ function showJoinRequestModal(payload) {
   };
   document.getElementById('btnJoinDeny').onclick = () => {
     hideModal('modalJoinRequest');
-    lobbySub.send({
-      type: 'broadcast', event: 'join_response',
-      payload: { requesterId: payload.requesterId, roomCode: S.roomCode, approved: false }
-    });
+    lobbySub.send({ type: 'broadcast', event: 'join_response', payload: { requesterId: payload.requesterId, roomCode: S.roomCode, approved: false } });
   };
   showModal('modalJoinRequest');
 }
 
-// ─── ROOM CHANNEL ───────────────────────────────────────────
+// ─── ROOM CHANNEL ────────────────────────────────────────────
 function joinChannel(code) {
   if (channel) channel.unsubscribe();
   channel = sb.channel('room:' + code);
   channel
-    .on('broadcast', { event: 'state' },     ({ payload }) => onRoomState(payload))
-    .on('broadcast', { event: 'chat'  },     ({ payload }) => onChatMsg(payload))
-    .on('broadcast', { event: 'kick_vote' }, ({ payload }) => onKickVote(payload))
-    .on('broadcast', { event: 'kicked'    }, ({ payload }) => onKicked(payload))
-    .on('broadcast', { event: 'disconnect'},  ({ payload }) => onPlayerDisconnect(payload))
+    .on('broadcast', { event: 'state'      }, ({ payload }) => onRoomState(payload))
+    .on('broadcast', { event: 'chat'       }, ({ payload }) => onChatMsg(payload))
+    .on('broadcast', { event: 'kick_vote'  }, ({ payload }) => onKickVote(payload))
+    .on('broadcast', { event: 'kicked'     }, ({ payload }) => onKicked(payload))
+    .on('broadcast', { event: 'disconnect' }, ({ payload }) => onPlayerDisconnect(payload))
     .subscribe();
 }
 
@@ -217,84 +214,65 @@ function bcast(event, payload) {
 function hostBroadcastState(patch = {}) {
   bcast('state', {
     players: S.players, scores: S.scores, phase: S.phase,
-    roomName: S.roomName, centerCard: S.centerCard,
-    playerCards: S.playerCards, deckRemaining: S.deckRemaining,
+    roomName: S.roomName, gameMode: S.gameMode,
+    centerCard: S.centerCard, playerCards: S.playerCards, deckRemaining: S.deckRemaining,
+    madnessCard: S.madnessCard, madnessTarget: S.madnessTarget, madnessRemaining: S.madnessRemaining,
+    timerEnd: S.timerEnd,
     ...patch,
   });
-  if (S.isHost) announceRoom();
-}
-
-// ─── DISCONNECT DETECTION ────────────────────────────────────
-function setupBeforeUnload() {
-  window.addEventListener('beforeunload', () => {
-    if (S.roomCode && channel) {
-      bcast('disconnect', { playerId: MY_ID, playerName: S.name });
-    }
-  });
-  // Also handle visibility change (mobile background)
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && S.roomCode && channel) {
-      bcast('disconnect', { playerId: MY_ID, playerName: S.name });
-    }
-  });
-}
-
-function onPlayerDisconnect(payload) {
-  if (payload.playerId === MY_ID) return;
-  const name = payload.playerName || 'Jogador';
-
-  // Remove from player list
-  S.players = S.players.filter(p => p.id !== payload.playerId);
-  delete S.scores[payload.playerId];
-
-  // Show notification
-  document.getElementById('disconnectTitle').textContent = 'Jogador saiu';
-  document.getElementById('disconnectBody').textContent = `${name} saiu da partida.`;
-  showModal('modalDisconnected');
-
-  // Update displays
-  if (S.phase === 'waiting') { renderWaiting(); if (S.isHost) hostBroadcastState({ phase: 'waiting' }); }
-  else if (S.phase === 'playing') { renderScores(); renderOpponents(); if (S.isHost) hostBroadcastState({ phase: 'playing' }); }
+  announceRoom();
 }
 
 // ─── RECEIVE STATE ───────────────────────────────────────────
 function onRoomState(payload) {
-  if (payload.join && S.isHost)        { handleJoinRequest(payload.join); return; }
-  if (payload.claimMatch && S.isHost)  { handleMatchClaim(payload); return; }
+  if (payload.join && S.isHost)       { handleJoinRequest(payload.join); return; }
+  if (payload.claimMatch && S.isHost) { handleMatchClaim(payload); return; }
+  if (payload.madnessClaim && S.isHost) { handleMadnessClaim(payload); return; }
 
-  if (payload.players)         S.players       = payload.players;
-  if (payload.scores)          S.scores        = payload.scores;
-  if (payload.phase)           S.phase         = payload.phase;
-  if (payload.roomName)        S.roomName      = payload.roomName;
-  if (payload.centerCard)      S.centerCard    = payload.centerCard;
+  if (payload.players)    S.players    = payload.players;
+  if (payload.scores)     S.scores     = payload.scores;
+  if (payload.phase)      S.phase      = payload.phase;
+  if (payload.roomName)   S.roomName   = payload.roomName;
+  if (payload.gameMode)   S.gameMode   = payload.gameMode;
+  if (payload.timerEnd != null) S.timerEnd = payload.timerEnd;
+
+  // Normal / Tempo
+  if (payload.centerCard)    S.centerCard    = payload.centerCard;
   if (payload.deckRemaining != null) S.deckRemaining = payload.deckRemaining;
-  if (payload.playerCards)     S.myCard        = payload.playerCards[MY_ID] || S.myCard;
+  if (payload.playerCards)   S.myCard = payload.playerCards[MY_ID] || S.myCard;
+
+  // Madness
+  if (payload.madnessCard)      S.madnessCard      = payload.madnessCard;
+  if (payload.madnessTarget != undefined) S.madnessTarget = payload.madnessTarget;
+  if (payload.madnessRemaining) S.madnessRemaining = payload.madnessRemaining;
 
   if (payload.lastMatch && payload.lastMatch.id !== MY_ID)
     showMatchFlash(payload.lastMatch.name + ' acertou!');
 
-  if (payload.phase === 'playing')  { showScreen('screen-game'); renderGame(); }
-  else if (payload.phase === 'waiting') { showScreen('screen-waiting'); renderWaiting(); }
-  else if (payload.phase === 'gameover') { showScreen('screen-gameover'); renderGameOver(); }
+  // Navigate to correct screen
+  if (payload.phase === 'playing') {
+    if (S.gameMode === 'madness') { showScreen('screen-madness'); renderMadness(); }
+    else { showScreen('screen-game'); renderGame(); }
+  } else if (payload.phase === 'waiting') {
+    showScreen('screen-waiting'); renderWaiting();
+  } else if (payload.phase === 'gameover') {
+    endGame();
+  }
 
   renderScores();
-  updateDeckCount();
+  if (S.gameMode !== 'madness') updateDeckCount();
 }
 
 function handleJoinRequest(p) {
   if (S.players.find(x => x.id === p.id) || S.players.length >= 6) return;
-  S.players.push(p);
-  S.scores[p.id] = 0;
+  S.players.push(p); S.scores[p.id] = 0;
   hostBroadcastState({ phase: 'waiting' });
   broadcastSystemChat(`${p.name} entrou na sala!`);
   renderWaiting();
 }
 
-// ─── DIRECT JOIN (after approval or via code) ────────────────
 async function doJoinRoom(code) {
-  S.roomCode = code.toUpperCase();
-  S.phase    = 'waiting';
-  S.chatLog  = [];
+  S.roomCode = code.toUpperCase(); S.phase = 'waiting'; S.chatLog = [];
   joinChannel(S.roomCode);
   await sleep(400);
   bcast('state', { join: { id: MY_ID, name: S.name, colorIdx: S.myColorIdx } });
@@ -303,27 +281,44 @@ async function doJoinRoom(code) {
   showToast('Entrando na sala ' + S.roomCode + '…');
 }
 
-// ─── KICK SYSTEM ─────────────────────────────────────────────
+// ─── DISCONNECT ──────────────────────────────────────────────
+function setupBeforeUnload() {
+  window.addEventListener('beforeunload', () => {
+    if (S.roomCode && channel) bcast('disconnect', { playerId: MY_ID, playerName: S.name });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && S.roomCode && channel)
+      bcast('disconnect', { playerId: MY_ID, playerName: S.name });
+  });
+}
+
+function onPlayerDisconnect(payload) {
+  if (payload.playerId === MY_ID) return;
+  S.players = S.players.filter(p => p.id !== payload.playerId);
+  delete S.scores[payload.playerId];
+  document.getElementById('disconnectTitle').textContent = 'Jogador saiu';
+  document.getElementById('disconnectBody').textContent = `${payload.playerName} saiu da partida.`;
+  showModal('modalDisconnected');
+  if (S.phase === 'waiting') { renderWaiting(); if (S.isHost) hostBroadcastState({ phase: 'waiting' }); }
+  else { renderScores(); renderOpponents(); if (S.isHost) hostBroadcastState({ phase: 'playing' }); }
+}
+
+// ─── KICK ────────────────────────────────────────────────────
 function onKickVote(payload) {
   if (!S.isHost) return;
-  const { requesterId, requesterName, targetId, targetName } = payload;
-  document.getElementById('kickRequesterName').textContent = requesterName;
-  document.getElementById('kickTargetName').textContent    = targetName;
-  document.getElementById('btnKickApprove').onclick = () => { hideModal('modalKick'); executeKick(targetId, targetName); };
-  document.getElementById('btnKickDeny').onclick    = () => { hideModal('modalKick'); broadcastSystemChat(`Host recusou expulsar ${targetName}.`); };
+  document.getElementById('kickRequesterName').textContent = payload.requesterName;
+  document.getElementById('kickTargetName').textContent    = payload.targetName;
+  document.getElementById('btnKickApprove').onclick = () => { hideModal('modalKick'); executeKick(payload.targetId, payload.targetName); };
+  document.getElementById('btnKickDeny').onclick    = () => { hideModal('modalKick'); broadcastSystemChat(`Host recusou expulsar ${payload.targetName}.`); };
   showModal('modalKick');
 }
-
-function executeKick(targetId, targetName) {
-  bcast('kicked', { targetId });
-  S.players = S.players.filter(p => p.id !== targetId);
-  delete S.scores[targetId];
-  broadcastSystemChat(`${targetName} foi expulso da sala.`);
+function executeKick(tid, tn) {
+  bcast('kicked', { targetId: tid });
+  S.players = S.players.filter(p => p.id !== tid); delete S.scores[tid];
+  broadcastSystemChat(`${tn} foi expulso.`);
   hostBroadcastState({ phase: S.phase });
-  if (S.phase === 'waiting') renderWaiting();
-  else renderScores();
+  if (S.phase === 'waiting') renderWaiting(); else renderScores();
 }
-
 function onKicked(payload) {
   if (payload.targetId !== MY_ID) return;
   if (channel) { channel.unsubscribe(); channel = null; }
@@ -334,10 +329,129 @@ function onKicked(payload) {
 function setRoomName(name) {
   S.roomName = name.trim() || 'Sala sem nome';
   document.getElementById('roomNameDisplay').textContent = S.roomName;
-  if (S.isHost) { hostBroadcastState({ phase: 'waiting' }); announceRoom(); }
+  if (S.isHost) hostBroadcastState({ phase: 'waiting' });
 }
 
-// ─── GAME ENGINE ─────────────────────────────────────────────
+// ─── SYMBOL LAYOUT — SPIRAL ──────────────────────────────────
+// Generates positions in a true spiral (Archimedean) so symbols spread
+// naturally from center outward, never clustering at edges.
+function spiralPositions(n, isSquare) {
+  if (n === 0) return [];
+  if (n === 1) return [{ cx: 50, cy: 50, r: 17 }];
+
+  const positions = [];
+  // Center symbol (largest)
+  positions.push({ cx: 50, cy: 50, r: 16 });
+
+  const remaining = n - 1;
+  if (remaining === 0) return positions;
+
+  // Spiral parameters — safe zone is ~38% radius from center
+  // For square cards: use rectangular safe zone approach
+  const maxR = isSquare ? 34 : 32;   // max distance from center (%)
+  const minR = isSquare ? 16 : 15;   // inner ring distance
+
+  if (remaining <= 7) {
+    // Single ring
+    const ringR = (minR + maxR) / 2;
+    const symR = Math.max(10, 15 - remaining);
+    for (let i = 0; i < remaining; i++) {
+      const angle = (i / remaining) * Math.PI * 2 - Math.PI / 2;
+      positions.push({
+        cx: 50 + ringR * Math.cos(angle),
+        cy: 50 + ringR * Math.sin(angle),
+        r: symR,
+      });
+    }
+  } else {
+    // Two rings: inner (3-4) + outer (rest)
+    const innerCount = Math.ceil(remaining / 2);
+    const outerCount = remaining - innerCount;
+    const innerR = minR + 4;
+    const outerR = maxR - 2;
+    const innerSz = Math.max(10, 14 - Math.floor(innerCount / 2));
+    const outerSz = Math.max(9, 12 - Math.floor(outerCount / 3));
+
+    for (let i = 0; i < innerCount; i++) {
+      const angle = (i / innerCount) * Math.PI * 2 - Math.PI / 2;
+      positions.push({ cx: 50 + innerR * Math.cos(angle), cy: 50 + innerR * Math.sin(angle), r: innerSz });
+    }
+    for (let i = 0; i < outerCount; i++) {
+      const angle = (i / outerCount) * Math.PI * 2 - Math.PI / 4;
+      positions.push({ cx: 50 + outerR * Math.cos(angle), cy: 50 + outerR * Math.sin(angle), r: outerSz });
+    }
+  }
+
+  return positions;
+}
+
+// Positions for the madness big card (many symbols, spiral outward)
+function madnessPositions(n) {
+  const positions = [];
+  // Concentric rings from center outward
+  const rings = [
+    { count: 1,  r: 0,  sz: 11 },
+    { count: 6,  r: 14, sz: 10 },
+    { count: 12, r: 26, sz: 9  },
+    { count: 18, r: 37, sz: 8  },
+    { count: 20, r: 46, sz: 7  },
+  ];
+  let placed = 0;
+  for (const ring of rings) {
+    if (placed >= n) break;
+    const count = Math.min(ring.count, n - placed);
+    for (let i = 0; i < count; i++) {
+      const angle = ring.r === 0 ? 0 : (i / count) * Math.PI * 2 - Math.PI / 2;
+      const jitter = ring.r > 0 ? (Math.random() - 0.5) * 2 : 0;
+      positions.push({
+        cx: 50 + ring.r * Math.cos(angle) + jitter,
+        cy: 50 + ring.r * Math.sin(angle) + jitter,
+        r: ring.sz,
+      });
+      placed++;
+    }
+  }
+  return positions;
+}
+
+// ─── CARD RENDERING ──────────────────────────────────────────
+function renderCardEl(containerId, symbols, clickable, onClickFn, isSquare = false) {
+  const el = document.getElementById(containerId);
+  if (!el || !symbols || !symbols.length) return;
+  el.innerHTML = '';
+  const pos = spiralPositions(symbols.length, isSquare);
+  const elW  = el.offsetWidth || (isSquare ? 220 : 190);
+  const elH  = el.offsetHeight || elW;
+  const safeMargin = isSquare ? 6 : 4; // % margin from edge
+
+  symbols.forEach((sym, i) => {
+    const p   = pos[i] || pos[0];
+    // Clamp so no symbol bleeds past card edge
+    const cx  = Math.max(p.r + safeMargin, Math.min(100 - p.r - safeMargin, p.cx));
+    const cy  = Math.max(p.r + safeMargin, Math.min(100 - p.r - safeMargin, p.cy));
+    const pxSz = p.r * 1.6 * elW / 100;
+
+    const d = document.createElement('div');
+    d.className = 'card-symbol';
+    d.dataset.sym = sym;
+    d.style.cssText = `left:${cx - p.r}%;top:${cy - p.r}%;width:${p.r*2}%;height:${p.r*2}%;font-size:${pxSz}px;line-height:1;`;
+    d.textContent = sym;
+    if (clickable && onClickFn) d.addEventListener('click', () => onClickFn(sym, d));
+    el.appendChild(d);
+  });
+
+  // Recalc font sizes after layout settles
+  requestAnimationFrame(() => {
+    const w = el.offsetWidth;
+    if (!w) return;
+    el.querySelectorAll('.card-symbol').forEach((d, i) => {
+      const p = pos[i] || pos[0];
+      d.style.fontSize = (p.r * 1.6 * w / 100) + 'px';
+    });
+  });
+}
+
+// ─── NORMAL / TEMPO GAME ────────────────────────────────────
 function initDeck() {
   const indices = buildDobbleDeck();
   const symMap  = shuffle(SYMBOL_POOL);
@@ -345,19 +459,37 @@ function initDeck() {
 }
 
 function hostStartGame() {
-  const deck = shuffle(initDeck());
+  S.scores = Object.fromEntries(S.players.map(p => [p.id, 0]));
+  S.phase  = 'playing';
+
+  if (S.gameMode === 'madness') {
+    hostStartMadness();
+  } else {
+    hostStartNormal();
+  }
+}
+
+function hostStartNormal() {
+  const deck    = shuffle(initDeck());
   S.centerCard  = deck[0];
   S.playerCards = {};
   S.players.forEach((p, i) => { S.playerCards[p.id] = deck[1 + i]; });
   S.pile          = deck.slice(1 + S.players.length);
   S.deckRemaining = S.pile.length;
-  S.scores        = Object.fromEntries(S.players.map(p => [p.id, 0]));
-  S.phase         = 'playing';
   S.myCard        = S.playerCards[MY_ID];
+
+  if (S.gameMode === 'tempo') {
+    S.timerEnd = Date.now() + TEMPO_SECONDS * 1000;
+  } else {
+    S.timerEnd = null;
+  }
+
   hostBroadcastState({ phase: 'playing' });
   broadcastSystemChat('🎮 O jogo começou! Boa sorte!');
+  if (S.gameMode === 'tempo') broadcastSystemChat('⏱️ Modo Tempo — 3 minutos!');
   showScreen('screen-game');
   renderGame();
+  if (S.gameMode === 'tempo') startTimer();
 }
 
 function handleSymbolClick(symbol) {
@@ -366,11 +498,11 @@ function handleSymbolClick(symbol) {
     // Wrong
     S.blocked = true;
     const card = document.getElementById('playerCard');
-    if (card) { card.classList.add('wrong', 'blocked'); }
+    if (card) card.classList.add('wrong', 'blocked');
     showOverlayX();
     setTimeout(() => {
       hideOverlayX();
-      if (card) { card.classList.remove('wrong', 'blocked'); }
+      if (card) card.classList.remove('wrong', 'blocked');
       S.blocked = false;
     }, 1000);
     return;
@@ -389,125 +521,229 @@ function handleMatchClaim(payload) {
   if (!S.centerCard.includes(symbol)) return;
   S.scores[playerId] = (S.scores[playerId] || 0) + 1;
   advanceDeck(playerId);
-  broadcastSystemChat(`⭐ ${playerName} acertou!`);
   renderGame();
 }
 
 function advanceDeck(winnerId) {
   S.playerCards[winnerId] = S.centerCard;
-  if (S.pile.length > 0) {
+  if (S.pile.length > 0 && S.gameMode !== 'tempo') {
     S.centerCard    = S.pile.shift();
     S.deckRemaining = S.pile.length;
     S.myCard        = S.playerCards[MY_ID];
-    hostBroadcastState({ phase: 'playing', lastMatch: { id: winnerId, name: S.players.find(p=>p.id===winnerId)?.name||'' } });
+    hostBroadcastState({ phase: 'playing', lastMatch: { id: winnerId, name: nameof(winnerId) } });
+  } else if (S.gameMode === 'tempo' && S.pile.length > 0) {
+    // Tempo: keep going, just rotate center
+    S.centerCard    = S.pile.shift();
+    S.deckRemaining = S.pile.length;
+    S.myCard        = S.playerCards[MY_ID];
+    hostBroadcastState({ phase: 'playing', lastMatch: { id: winnerId, name: nameof(winnerId) } });
   } else {
+    // Normal mode ran out
     S.centerCard = null; S.myCard = S.playerCards[MY_ID];
-    broadcastSystemChat('🏁 Baralho esgotado! Fim de jogo!');
-    hostBroadcastState({ phase: 'gameover' });
-    setTimeout(() => { showScreen('screen-gameover'); renderGameOver(); }, 800);
+    broadcastSystemChat('🏁 Baralho esgotado!');
+    triggerGameOver();
   }
 }
 
-// ─── SYMBOL PLACEMENT ────────────────────────────────────────
-// Safe zone: symbols stay within an inner circle (avoid edges)
-// Uses polar distribution with a safe radius margin
+// ─── TIMER (Tempo mode) ──────────────────────────────────────
+function startTimer() {
+  clearInterval(timerInterval);
+  const totalCirc = 2 * Math.PI * 18; // svg circle circumference
+  timerInterval = setInterval(() => {
+    const remaining = Math.max(0, S.timerEnd - Date.now());
+    const secs      = Math.ceil(remaining / 1000);
+    const mins      = Math.floor(secs / 60);
+    const s         = secs % 60;
 
-function cardPositions(n) {
-  if (n <= 1) return [{ cx: 50, cy: 50, r: 20 }];
+    const txtEl  = document.getElementById('timerText');
+    const circEl = document.getElementById('timerCircle');
+    const wrapEl = document.getElementById('timerWrap');
+    if (txtEl)  txtEl.textContent  = `${mins}:${String(s).padStart(2,'0')}`;
+    if (circEl) circEl.style.strokeDashoffset = (totalCirc * (1 - remaining / (TEMPO_SECONDS * 1000))).toFixed(2);
+    if (wrapEl) { secs <= 30 ? wrapEl.classList.add('urgent') : wrapEl.classList.remove('urgent'); }
 
-  const positions = [];
-  const safeR = 36;   // safe radius as % of card — keeps symbols away from edge
-
-  if (n === 8) {
-    // Handcrafted layout for 8: center + 2 rings
-    positions.push({ cx: 50, cy: 50, r: 15 });          // center big
-    // Inner ring: 3
-    const innerR = 22, innerSz = 12;
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 - Math.PI / 2;
-      positions.push({ cx: 50 + innerR * Math.cos(a), cy: 50 + innerR * Math.sin(a), r: innerSz });
+    if (remaining <= 0) {
+      clearInterval(timerInterval);
+      if (S.isHost) { broadcastSystemChat('⏱️ Tempo esgotado!'); triggerGameOver(); }
     }
-    // Outer ring: 4
-    const outerR = 33, outerSz = 11;
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 - Math.PI / 6;
-      positions.push({ cx: 50 + outerR * Math.cos(a), cy: 50 + outerR * Math.sin(a), r: outerSz });
-    }
-    return positions;
+  }, 500);
+}
+
+function stopTimer() { clearInterval(timerInterval); }
+
+// ─── MADNESS MODE ────────────────────────────────────────────
+function hostStartMadness() {
+  // Madness: one shared card with all symbols, show one target at a time
+  const symMap        = shuffle([...SYMBOL_POOL]);
+  S.madnessCard       = symMap;              // all 57 shuffled symbols
+  S.madnessRemaining  = [...symMap];         // symbols still to find
+  S.madnessTarget     = S.madnessRemaining[0]; // first target
+  S.timerEnd          = null;
+
+  hostBroadcastState({ phase: 'playing' });
+  broadcastSystemChat('🌀 Modo MADNESS! Encontre o símbolo em destaque!');
+  showScreen('screen-madness');
+  renderMadness();
+}
+
+function handleMadnessClick(symbol, el) {
+  if (S.blocked || S.phase !== 'playing') return;
+  if (symbol !== S.madnessTarget) {
+    // Wrong symbol
+    S.blocked = true;
+    el.style.animation = 'shake .3s ease';
+    showOverlayX();
+    setTimeout(() => {
+      hideOverlayX();
+      el.style.animation = '';
+      S.blocked = false;
+    }, 800);
+    return;
+  }
+  // Correct!
+  S.blocked = true;
+  S.scores[MY_ID] = (S.scores[MY_ID] || 0) + 1;
+  if (S.isHost) {
+    advanceMadness(MY_ID, symbol);
+    renderMadness();
+  } else {
+    bcast('state', { madnessClaim: { playerId: MY_ID, playerName: S.name, symbol } });
+  }
+  showMatchFlash('Você acertou!');
+  setTimeout(() => { S.blocked = false; renderMadness(); }, 1000);
+}
+
+function handleMadnessClaim(payload) {
+  const { playerId, playerName, symbol } = payload.madnessClaim;
+  if (symbol !== S.madnessTarget) return; // validate
+  S.scores[playerId] = (S.scores[playerId] || 0) + 1;
+  advanceMadness(playerId, symbol);
+  broadcastSystemChat(`⭐ ${playerName} acertou ${symbol}!`);
+  renderMadness();
+}
+
+function advanceMadness(winnerId, foundSymbol) {
+  // Remove found symbol from remaining
+  S.madnessRemaining = S.madnessRemaining.filter(s => s !== foundSymbol);
+
+  if (S.madnessRemaining.length > 0) {
+    S.madnessTarget = S.madnessRemaining[0];
+    hostBroadcastState({ phase: 'playing', lastMatch: { id: winnerId, name: nameof(winnerId) } });
+  } else {
+    // All symbols found!
+    broadcastSystemChat('🏁 Todos os símbolos foram encontrados!');
+    triggerGameOver();
+  }
+}
+
+function renderMadness() {
+  const el = document.getElementById('madnessCode');
+  if (el) el.textContent = S.roomCode;
+  const rn = document.getElementById('madnessRoomName');
+  if (rn) rn.textContent = S.roomName;
+
+  // Target display
+  const tgt = document.getElementById('targetSymbol');
+  if (tgt && S.madnessTarget) {
+    tgt.textContent = S.madnessTarget;
+    tgt.style.animation = 'none';
+    requestAnimationFrame(() => { tgt.style.animation = ''; });
   }
 
-  // Generic: center + ring(s)
-  positions.push({ cx: 50, cy: 50, r: 16 });
-  const remaining = n - 1;
-  const ringR = Math.min(safeR, 28 + (remaining > 5 ? 5 : 0));
-  const sz = Math.max(10, 14 - Math.floor(remaining / 3));
-  for (let i = 0; i < remaining; i++) {
-    const a = (i / remaining) * Math.PI * 2 - Math.PI / 2;
-    const jitter = (Math.random() - 0.5) * 4; // small jitter
-    const rx = Math.min(ringR, safeR - sz);
-    positions.push({
-      cx: 50 + rx * Math.cos(a) + jitter * 0.3,
-      cy: 50 + rx * Math.sin(a) + jitter * 0.3,
-      r: sz
+  // Symbol count
+  const sc = document.getElementById('madnessSymCount');
+  if (sc) sc.textContent = S.madnessRemaining.length;
+
+  // Render big card
+  const cardEl = document.getElementById('madnessCard');
+  if (cardEl && S.madnessCard.length) {
+    cardEl.innerHTML = '';
+    const pos = madnessPositions(S.madnessCard.length);
+    const elW = cardEl.offsetWidth || 420;
+
+    S.madnessCard.forEach((sym, i) => {
+      const p    = pos[i] || { cx: 50, cy: 50, r: 8 };
+      const isRemoved = !S.madnessRemaining.includes(sym);
+      const isTarget  = sym === S.madnessTarget;
+      const cx = Math.max(p.r + 2, Math.min(100 - p.r - 2, p.cx));
+      const cy = Math.max(p.r + 2, Math.min(100 - p.r - 2, p.cy));
+      const pxSz = p.r * 1.7 * elW / 100;
+
+      const d = document.createElement('div');
+      d.className = 'card-symbol' + (isRemoved ? ' removed' : '') + (isTarget ? ' highlighted' : '');
+      d.dataset.sym = sym;
+      d.style.cssText = `left:${cx-p.r}%;top:${cy-p.r}%;width:${p.r*2}%;height:${p.r*2}%;font-size:${pxSz}px;line-height:1;`;
+      d.textContent = sym;
+      if (!isRemoved) {
+        d.addEventListener('click', () => handleMadnessClick(sym, d));
+      }
+      cardEl.appendChild(d);
+    });
+
+    requestAnimationFrame(() => {
+      const w = cardEl.offsetWidth;
+      if (!w) return;
+      cardEl.querySelectorAll('.card-symbol').forEach((d, i) => {
+        const p = pos[i] || { cx: 50, cy: 50, r: 8 };
+        d.style.fontSize = (p.r * 1.7 * w / 100) + 'px';
+      });
     });
   }
-  return positions;
+
+  renderScores('madnessScoreList');
+  scrollChatBottom('madnessChatMessages');
 }
 
-function renderCardEl(id, symbols, clickable) {
-  const el = document.getElementById(id);
-  if (!el || !symbols || !symbols.length) return;
-  el.innerHTML = '';
-  const pos = cardPositions(symbols.length);
-  const elW = el.offsetWidth || 190;
-
-  symbols.forEach((sym, i) => {
-    const p = pos[i] || pos[0];
-    const d = document.createElement('div');
-    d.className = 'card-symbol';
-    // Clamp to safe bounds (4% margin from edge)
-    const margin = 4;
-    const cx = Math.max(p.r + margin, Math.min(100 - p.r - margin, p.cx));
-    const cy = Math.max(p.r + margin, Math.min(100 - p.r - margin, p.cy));
-    const pxSize = p.r * 1.55 * elW / 100;
-    d.style.cssText = `
-      left:${cx - p.r}%;
-      top:${cy - p.r}%;
-      width:${p.r * 2}%;
-      height:${p.r * 2}%;
-      font-size:${pxSize}px;
-      line-height:1;
-    `;
-    d.textContent = sym;
-    if (clickable) d.addEventListener('click', () => handleSymbolClick(sym));
-    el.appendChild(d);
-  });
-
-  // Recalc on next frame when layout settles
-  requestAnimationFrame(() => {
-    const w = el.offsetWidth;
-    if (!w) return;
-    el.querySelectorAll('.card-symbol').forEach((d, i) => {
-      const p = pos[i] || pos[0];
-      d.style.fontSize = (p.r * 1.55 * w / 100) + 'px';
-    });
-  });
+// ─── GAME OVER ───────────────────────────────────────────────
+function triggerGameOver() {
+  S.phase = 'gameover';
+  stopTimer();
+  hostBroadcastState({ phase: 'gameover' });
+  endGame();
 }
 
-// ─── OPPONENT FACE-DOWN CARDS ────────────────────────────────
+function endGame() {
+  stopTimer();
+  showScreen('screen-gameover');
+  const badge = document.getElementById('gameoverModeBadge');
+  if (badge) badge.textContent = MODE_LABELS[S.gameMode] || '🃏 Normal';
+  renderGameOver();
+}
+
+// ─── RENDER: NORMAL / TEMPO ──────────────────────────────────
+function renderGame() {
+  const gc = document.getElementById('gtbCode');
+  if (gc) gc.textContent = S.roomCode;
+  const rn = document.getElementById('gtbRoomName');
+  if (rn) rn.textContent = S.roomName;
+  const gm = document.getElementById('gtbMode');
+  if (gm) gm.textContent = MODE_LABELS[S.gameMode] || '🃏 Normal';
+
+  // Timer visibility
+  const tw = document.getElementById('timerWrap');
+  if (tw) { S.gameMode === 'tempo' ? tw.classList.remove('hidden') : tw.classList.add('hidden'); }
+  if (S.gameMode === 'tempo' && S.timerEnd && !timerInterval) startTimer();
+
+  renderOpponents();
+  renderCardEl('centerCard', S.centerCard, false, null, false);
+  renderCardEl('playerCard', S.myCard, true, handleSymbolClick, true); // square player card
+  renderScores('scoreList');
+  updateDeckCount();
+  scrollChatBottom('chatMessages');
+}
+
 function renderOpponents() {
   const row = document.getElementById('opponentsRow');
   if (!row) return;
   const others = S.players.filter(p => p.id !== MY_ID);
-  if (!others.length) { row.innerHTML = ''; return; }
-
   row.innerHTML = '';
   others.forEach(p => {
     const div = document.createElement('div');
     div.className = 'facedown-card';
+    // Use carta.png for the face-down card image
     div.innerHTML = `
       <div class="facedown-disc">
-        <img src="${LOGO_URL}" alt="FIND IT!" />
+        <img src="${CARTA_URL}" alt="" onerror="this.src='${LOGO_URL}'" />
       </div>
       <div class="facedown-name">${esc(p.name)}</div>
     `;
@@ -515,24 +751,10 @@ function renderOpponents() {
   });
 }
 
-// ─── RENDER ─────────────────────────────────────────────────
-function renderGame() {
-  const el = document.getElementById('gtbCode');
-  if (el) el.textContent = S.roomCode;
-  const rn = document.getElementById('gtbRoomName');
-  if (rn) rn.textContent = S.roomName;
-  renderOpponents();
-  renderCardEl('centerCard', S.centerCard, false);
-  renderCardEl('playerCard', S.myCard, true);
-  renderScores();
-  updateDeckCount();
-  scrollChatBottom();
-}
-
-function renderScores() {
-  const list = document.getElementById('scoreList');
+function renderScores(listId = 'scoreList') {
+  const list = document.getElementById(listId);
   if (!list) return;
-  const sorted = [...S.players].sort((a,b) => (S.scores[b.id]||0) - (S.scores[a.id]||0));
+  const sorted = [...S.players].sort((a, b) => (S.scores[b.id] || 0) - (S.scores[a.id] || 0));
   list.innerHTML = '';
   sorted.forEach((p, i) => {
     const div = document.createElement('div');
@@ -543,7 +765,7 @@ function renderScores() {
       <div class="s-avatar" style="background:${COLORS[p.colorIdx%COLORS.length]}22;color:${COLORS[p.colorIdx%COLORS.length]}">${p.name[0].toUpperCase()}</div>
       <span class="s-name">${esc(p.name)}</span>
       ${showKick ? `<button class="s-kick-btn" data-id="${p.id}" data-name="${esc(p.name)}">👢</button>` : ''}
-      <span class="s-pts">${S.scores[p.id]||0}</span>
+      <span class="s-pts">${S.scores[p.id] || 0}</span>
     `;
     if (showKick) {
       div.querySelector('.s-kick-btn').addEventListener('click', e => {
@@ -558,11 +780,18 @@ function renderScores() {
 function renderWaiting() {
   document.getElementById('displayCode').textContent = S.roomCode;
   document.getElementById('roomNameDisplay').textContent = S.roomName;
-  document.getElementById('btnEditRoomName')[S.isHost ? 'classList' : 'classList'][S.isHost ? 'remove' : 'add']('hidden');
-  if (S.isHost) document.getElementById('btnEditRoomName').classList.remove('hidden');
-  else document.getElementById('btnEditRoomName').classList.add('hidden');
-  if (S.isHost) document.getElementById('btnStartGame').classList.remove('hidden');
-  else document.getElementById('btnStartGame').classList.add('hidden');
+
+  const editBtn  = document.getElementById('btnEditRoomName');
+  const startBtn = document.getElementById('btnStartGame');
+  const modeWrap = document.getElementById('modeSelectorWrap');
+  const modeDisp = document.getElementById('modeDisplayWrap');
+  const modeVal  = document.getElementById('modeDisplayVal');
+
+  if (editBtn)  S.isHost ? editBtn.classList.remove('hidden')  : editBtn.classList.add('hidden');
+  if (startBtn) S.isHost ? startBtn.classList.remove('hidden') : startBtn.classList.add('hidden');
+  if (modeWrap) S.isHost ? modeWrap.classList.remove('hidden') : modeWrap.classList.add('hidden');
+  if (modeDisp) S.isHost ? modeDisp.classList.add('hidden')    : modeDisp.classList.remove('hidden');
+  if (modeVal)  modeVal.textContent = MODE_LABELS[S.gameMode] || '🃏 Normal';
 
   const container = document.getElementById('waitingPlayers');
   if (!container) return;
@@ -587,21 +816,20 @@ function renderWaiting() {
     container.appendChild(div);
   });
 
-  const s = document.getElementById('waitingStatus');
-  if (s) s.textContent = S.players.length < 2 ? '⌛ Aguardando mais jogadores… (mín. 2)' : `✓ ${S.players.length} jogador(es) prontos!`;
-  const sb2 = document.getElementById('btnStartGame');
-  if (sb2) sb2.disabled = S.players.length < 2;
+  const st = document.getElementById('waitingStatus');
+  if (st) st.textContent = S.players.length < 2 ? '⌛ Aguardando mais jogadores… (mín. 2)' : `✓ ${S.players.length} jogador(es) prontos!`;
+  if (startBtn) startBtn.disabled = S.players.length < 2;
 }
 
 function renderGameOver() {
   const podium = document.getElementById('podium');
   if (!podium) return;
-  const sorted = [...S.players].sort((a,b) => (S.scores[b.id]||0) - (S.scores[a.id]||0));
+  const sorted = [...S.players].sort((a, b) => (S.scores[b.id] || 0) - (S.scores[a.id] || 0));
   podium.innerHTML = '';
   sorted.forEach((p, i) => {
     const row = document.createElement('div');
     row.className = 'podium-row';
-    row.style.animationDelay = (i*.1+.1)+'s';
+    row.style.animationDelay = (i * .1 + .1) + 's';
     row.innerHTML = `<span class="p-medal">${MEDALS[i]||'🏅'}</span><span class="p-name">${esc(p.name)}${p.id===MY_ID?' <span style="font-size:.7rem;color:var(--purple2)">(você)</span>':''}</span><span class="p-pts">${S.scores[p.id]||0} pts</span>`;
     podium.appendChild(row);
   });
@@ -611,12 +839,14 @@ function renderGameOver() {
 
 function updateDeckCount() {
   const el = document.getElementById('deckCount');
-  if (el) el.textContent = S.deckRemaining ?? '--';
+  if (el) el.textContent = S.gameMode === 'tempo' ? '∞' : (S.deckRemaining ?? '--');
+  const lbl = document.getElementById('deckLabel');
+  if (lbl) lbl.textContent = S.gameMode === 'tempo' ? 'modo tempo' : 'cartas no baralho';
 }
 
 // ─── CHAT ────────────────────────────────────────────────────
-function appendChatBubble(msg) {
-  const box = document.getElementById('chatMessages');
+function appendChatBubble(msg, boxId = 'chatMessages') {
+  const box = document.getElementById(boxId);
   if (!box) return;
   const div = document.createElement('div');
   if (msg.system) {
@@ -628,38 +858,47 @@ function appendChatBubble(msg) {
     div.innerHTML = `<div class="cb-author" style="color:${col}">${esc(msg.author)}</div><div class="cb-text">${esc(msg.text)}</div>`;
   }
   box.appendChild(div);
-  scrollChatBottom();
+  scrollChatBottom(boxId);
 }
 
-function scrollChatBottom() {
-  const box = document.getElementById('chatMessages');
+function scrollChatBottom(boxId = 'chatMessages') {
+  const box = document.getElementById(boxId);
   if (box) box.scrollTop = box.scrollHeight;
 }
 
 function broadcastSystemChat(text) {
   const msg = { system: true, text };
-  S.chatLog.push(msg); appendChatBubble(msg); bcast('chat', msg);
+  S.chatLog.push(msg);
+  appendChatBubble(msg, 'chatMessages');
+  appendChatBubble(msg, 'madnessChatMessages');
+  bcast('chat', msg);
 }
 
-function sendChat(text) {
+function sendChat(text, boxId = 'chatMessages') {
   if (!text.trim()) return;
   const msg = { system: false, author: S.name, authorId: MY_ID, text: text.trim() };
-  S.chatLog.push(msg); appendChatBubble(msg); bcast('chat', msg);
+  S.chatLog.push(msg);
+  appendChatBubble(msg, boxId);
+  bcast('chat', msg);
 }
 
-function onChatMsg(msg) { S.chatLog.push(msg); appendChatBubble(msg); }
+function onChatMsg(msg) {
+  S.chatLog.push(msg);
+  appendChatBubble(msg, 'chatMessages');
+  appendChatBubble(msg, 'madnessChatMessages');
+}
 
 // ─── OVERLAYS ────────────────────────────────────────────────
 function showOverlayX()  { document.getElementById('overlayX').classList.remove('hidden'); }
 function hideOverlayX()  { document.getElementById('overlayX').classList.add('hidden'); }
 function showMatchFlash(msg) {
   const el = document.getElementById('overlayMatch'), me = document.getElementById('matchMsg');
-  if (el && me) { me.textContent = msg; el.classList.remove('hidden'); setTimeout(()=>el.classList.add('hidden'),1200); }
+  if (el && me) { me.textContent = msg; el.classList.remove('hidden'); setTimeout(() => el.classList.add('hidden'), 1100); }
 }
-function showToast(msg, dur=2500) {
+function showToast(msg, dur = 2500) {
   const el = document.getElementById('overlayToast');
   if (!el) return; el.textContent = msg; el.classList.remove('hidden');
-  clearTimeout(el._t); el._t = setTimeout(()=>el.classList.add('hidden'), dur);
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.add('hidden'), dur);
 }
 function showModal(id) { document.getElementById(id)?.classList.remove('hidden'); }
 function hideModal(id) { document.getElementById(id)?.classList.add('hidden'); }
@@ -676,25 +915,14 @@ function spawnConfetti() {
   }
 }
 
-// ─── SCREEN MANAGEMENT ───────────────────────────────────────
+// ─── HELPERS ─────────────────────────────────────────────────
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
   document.getElementById(id)?.classList.remove('hidden');
 }
-
 function rankEmoji(i) { return ['👑','✦','•','·','·','·'][i] || '·'; }
-function esc(str) { return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-
-// ─── LEAVE ───────────────────────────────────────────────────
-function leaveRoom() {
-  if (S.isHost) closeRoomAnnouncement();
-  if (channel)  { channel.unsubscribe(); channel = null; }
-  S = { ...S, roomCode:'', roomName:'Sala sem nome', isHost:false, players:[], scores:{}, chatLog:[], phase:'home', centerCard:[], myCard:[], playerCards:{}, pile:[], deckRemaining:0, blocked:false };
-  showScreen('screen-home');
-  document.getElementById('chatMessages').innerHTML = '';
-}
-
-// ─── HELPERS ─────────────────────────────────────────────────
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function nameof(id) { return S.players.find(p => p.id === id)?.name || ''; }
 function randCode() {
   const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return Array.from({length:4},()=>c[(Math.random()*c.length)|0]).join('');
@@ -702,15 +930,24 @@ function randCode() {
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 function focusShake(id) {
   const el = document.getElementById(id); if (!el) return;
-  el.focus(); el.style.borderColor='#ff3b3b'; el.style.animation='shake .4s ease';
-  setTimeout(()=>{ el.style.borderColor=''; el.style.animation=''; }, 500);
+  el.focus(); el.style.borderColor = '#ff3b3b'; el.style.animation = 'shake .4s ease';
+  setTimeout(() => { el.style.borderColor = ''; el.style.animation = ''; }, 500);
+}
+
+function leaveRoom() {
+  if (S.isHost) closeRoomAnnouncement();
+  stopTimer();
+  if (channel) { channel.unsubscribe(); channel = null; }
+  S = { ...S, roomCode:'', roomName:'Sala sem nome', isHost:false, players:[], scores:{}, chatLog:[], phase:'home', gameMode:'normal', centerCard:[], myCard:[], playerCards:{}, pile:[], deckRemaining:0, madnessCard:[], madnessTarget:null, madnessRemaining:[], timerEnd:null, blocked:false };
+  showScreen('screen-home');
+  document.getElementById('chatMessages').innerHTML = '';
+  document.getElementById('madnessChatMessages').innerHTML = '';
 }
 
 // ─── BOOT ────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', async () => {
-
-  // Set logo images from GitHub
-  ["splashLogo", "homeLogo"].forEach(id => {
+  // Set logos
+  ['splashLogo','homeLogo'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.src = LOGO_URL;
   });
@@ -721,10 +958,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   if (!ready) showToast('⚠️ Supabase não configurado. Veja o README.', 8000);
   else joinLobbyChannel();
 
-  // Hide splash
-  const splash = document.getElementById('splashScreen');
-  if (splash) splash.classList.add('hidden');
-
+  document.getElementById('splashScreen')?.classList.add('hidden');
   showScreen('screen-home');
   renderLobbyList();
   setupBeforeUnload();
@@ -741,7 +975,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     S.players = [{ id: MY_ID, name, colorIdx: 0 }];
     S.scores = { [MY_ID]: 0 };
     S.phase = 'waiting'; S.chatLog = [];
-    S.roomCode = randCode(); S.roomName = 'Sala sem nome';
+    S.roomCode = randCode(); S.roomName = 'Sala sem nome'; S.gameMode = 'normal';
     joinChannel(S.roomCode);
     showScreen('screen-waiting');
     document.getElementById('displayCode').textContent = S.roomCode;
@@ -762,6 +996,16 @@ window.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btnRefreshLobby').addEventListener('click', () => {
     document.getElementById('lobbyList').innerHTML = '<div class="lobby-empty">Atualizando…</div>';
     setTimeout(renderLobbyList, 300);
+  });
+
+  // ── MODE BUTTONS ──
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      S.gameMode = btn.dataset.mode;
+      if (S.isHost) hostBroadcastState({ phase: 'waiting' });
+    });
   });
 
   // ── WAITING ──
@@ -786,14 +1030,21 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
   document.getElementById('btnLeaveWaiting').addEventListener('click', leaveRoom);
 
-  // ── CHAT ──
-  const chatInput = document.getElementById('chatInput');
-  document.getElementById('chatSend').addEventListener('click', () => { sendChat(chatInput.value); chatInput.value = ''; });
-  chatInput.addEventListener('keydown', e => { if (e.key==='Enter') { sendChat(chatInput.value); chatInput.value=''; } });
+  // ── CHAT (normal screen) ──
+  const ci = document.getElementById('chatInput');
+  document.getElementById('chatSend').addEventListener('click', () => { sendChat(ci.value); ci.value=''; });
+  ci.addEventListener('keydown', e => { if (e.key==='Enter') { sendChat(ci.value); ci.value=''; } });
+
+  // ── CHAT (madness screen) ──
+  const mci = document.getElementById('madnessChatInput');
+  document.getElementById('madnessChatSend').addEventListener('click', () => { sendChat(mci.value,'madnessChatMessages'); mci.value=''; });
+  mci.addEventListener('keydown', e => { if (e.key==='Enter') { sendChat(mci.value,'madnessChatMessages'); mci.value=''; } });
 
   // ── GAME OVER ──
   document.getElementById('btnPlayAgain').addEventListener('click', () => {
-    S.chatLog = []; document.getElementById('chatMessages').innerHTML = '';
+    S.chatLog = [];
+    document.getElementById('chatMessages').innerHTML = '';
+    document.getElementById('madnessChatMessages').innerHTML = '';
     hostStartGame();
   });
   document.getElementById('btnBackMenu').addEventListener('click', leaveRoom);
@@ -805,6 +1056,6 @@ window.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btnJoinDeniedOk').addEventListener('click', () => hideModal('modalJoinDenied'));
   document.getElementById('btnDisconnectOk').addEventListener('click', () => hideModal('modalDisconnected'));
 
-  // ── Keep lobby alive ──
-  setInterval(() => { if (S.isHost && S.phase==='waiting') announceRoom(); }, 10000);
+  // ── Periodic lobby announce ──
+  setInterval(() => { if (S.isHost && S.phase === 'waiting') announceRoom(); }, 10000);
 });
