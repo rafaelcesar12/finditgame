@@ -296,53 +296,41 @@ function setRoomName(name) {
 // ─── SYMBOL LAYOUT — SPIRAL ──────────────────────────────────
 // Generates positions in a true spiral (Archimedean) so symbols spread
 // naturally from center outward, never clustering at edges.
-function spiralPositions(n, isSquare) {
+function spiralPositions(n) {
+  // All cards are now circular — one layout fits all
   if (n === 0) return [];
-  if (n === 1) return [{ cx: 50, cy: 50, r: 17 }];
+  if (n === 1) return [{ cx: 50, cy: 50, r: 20 }];
 
-  const positions = [];
-  // Center symbol (largest)
-  positions.push({ cx: 50, cy: 50, r: 16 });
-
-  const remaining = n - 1;
-  if (remaining === 0) return positions;
-
-  // Spiral parameters — safe zone is ~38% radius from center
-  // For square cards: use rectangular safe zone approach
-  const maxR = isSquare ? 34 : 32;   // max distance from center (%)
-  const minR = isSquare ? 16 : 15;   // inner ring distance
-
-  if (remaining <= 7) {
-    // Single ring
-    const ringR = (minR + maxR) / 2;
-    const symR = Math.max(10, 15 - remaining);
-    for (let i = 0; i < remaining; i++) {
-      const angle = (i / remaining) * Math.PI * 2 - Math.PI / 2;
-      positions.push({
-        cx: 50 + ringR * Math.cos(angle),
-        cy: 50 + ringR * Math.sin(angle),
-        r: symR,
-      });
-    }
-  } else {
-    // Two rings: inner (3-4) + outer (rest)
-    const innerCount = Math.ceil(remaining / 2);
-    const outerCount = remaining - innerCount;
-    const innerR = minR + 4;
-    const outerR = maxR - 2;
-    const innerSz = Math.max(10, 14 - Math.floor(innerCount / 2));
-    const outerSz = Math.max(9, 12 - Math.floor(outerCount / 3));
-
-    for (let i = 0; i < innerCount; i++) {
-      const angle = (i / innerCount) * Math.PI * 2 - Math.PI / 2;
-      positions.push({ cx: 50 + innerR * Math.cos(angle), cy: 50 + innerR * Math.sin(angle), r: innerSz });
-    }
-    for (let i = 0; i < outerCount; i++) {
-      const angle = (i / outerCount) * Math.PI * 2 - Math.PI / 4;
-      positions.push({ cx: 50 + outerR * Math.cos(angle), cy: 50 + outerR * Math.sin(angle), r: outerSz });
-    }
+  // For 8 symbols (Dobble standard): 1 center + 3 inner + 4 outer
+  // Rings pushed as far apart as possible while staying inside the circle.
+  // Safe clip margin = symbol radius + 4% so nothing bleeds past the edge.
+  if (n === 8) {
+    return [
+      // center
+      { cx: 50, cy: 50, r: 14 },
+      // inner ring — 3 symbols at r=28%
+      { cx: 50 + 28 * Math.cos(-Math.PI/2),              cy: 50 + 28 * Math.sin(-Math.PI/2),              r: 12 },
+      { cx: 50 + 28 * Math.cos(-Math.PI/2 + 2*Math.PI/3), cy: 50 + 28 * Math.sin(-Math.PI/2 + 2*Math.PI/3), r: 12 },
+      { cx: 50 + 28 * Math.cos(-Math.PI/2 + 4*Math.PI/3), cy: 50 + 28 * Math.sin(-Math.PI/2 + 4*Math.PI/3), r: 12 },
+      // outer ring — 4 symbols at r=43%  (safely inside the circle)
+      { cx: 50 + 43 * Math.cos(-Math.PI/4),              cy: 50 + 43 * Math.sin(-Math.PI/4),              r: 11 },
+      { cx: 50 + 43 * Math.cos(-Math.PI/4 + Math.PI/2),  cy: 50 + 43 * Math.sin(-Math.PI/4 + Math.PI/2),  r: 11 },
+      { cx: 50 + 43 * Math.cos(-Math.PI/4 + Math.PI),    cy: 50 + 43 * Math.sin(-Math.PI/4 + Math.PI),    r: 11 },
+      { cx: 50 + 43 * Math.cos(-Math.PI/4 + 3*Math.PI/2),cy: 50 + 43 * Math.sin(-Math.PI/4 + 3*Math.PI/2),r: 11 },
+    ];
   }
 
+  // Generic fallback for other counts
+  const positions = [];
+  positions.push({ cx: 50, cy: 50, r: 14 });
+  const remaining = n - 1;
+  // Push symbols to outer edge as much as possible
+  const ringR = 40;
+  const symR  = Math.max(9, 13 - Math.floor(remaining / 3));
+  for (let i = 0; i < remaining; i++) {
+    const angle = (i / remaining) * Math.PI * 2 - Math.PI / 2;
+    positions.push({ cx: 50 + ringR * Math.cos(angle), cy: 50 + ringR * Math.sin(angle), r: symR });
+  }
   return positions;
 }
 
@@ -376,38 +364,39 @@ function madnessPositions(n) {
 }
 
 // ─── CARD RENDERING ──────────────────────────────────────────
-function renderCardEl(containerId, symbols, clickable, onClickFn, isSquare = false) {
+function renderCardEl(containerId, symbols, clickable, onClickFn) {
   const el = document.getElementById(containerId);
   if (!el || !symbols || !symbols.length) return;
   el.innerHTML = '';
-  const pos = spiralPositions(symbols.length, isSquare);
-  const elW  = el.offsetWidth || (isSquare ? 220 : 190);
-  const elH  = el.offsetHeight || elW;
-  const safeMargin = isSquare ? 6 : 4; // % margin from edge
+  const pos = spiralPositions(symbols.length);
+  const elW = el.offsetWidth || 240;
 
   symbols.forEach((sym, i) => {
-    const p   = pos[i] || pos[0];
-    // Clamp so no symbol bleeds past card edge
-    const cx  = Math.max(p.r + safeMargin, Math.min(100 - p.r - safeMargin, p.cx));
-    const cy  = Math.max(p.r + safeMargin, Math.min(100 - p.r - safeMargin, p.cy));
-    const pxSz = p.r * 1.6 * elW / 100;
+    const p = pos[i] || pos[0];
+    // Clamp within inscribed circle: dist from center + symbol radius <= 47%
+    const pad = 3;
+    const dx  = p.cx - 50, dy = p.cy - 50;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const maxDist = 50 - p.r - pad;
+    let cx = p.cx, cy = p.cy;
+    if (dist > maxDist) { const sc = maxDist / dist; cx = 50 + dx*sc; cy = 50 + dy*sc; }
 
+    const pxSz = p.r * 1.65 * elW / 100;
     const d = document.createElement('div');
     d.className = 'card-symbol';
     d.dataset.sym = sym;
-    d.style.cssText = `left:${cx - p.r}%;top:${cy - p.r}%;width:${p.r*2}%;height:${p.r*2}%;font-size:${pxSz}px;line-height:1;`;
+    d.style.cssText = `left:${cx-p.r}%;top:${cy-p.r}%;width:${p.r*2}%;height:${p.r*2}%;font-size:${pxSz}px;line-height:1;`;
     d.textContent = sym;
     if (clickable && onClickFn) d.addEventListener('click', () => onClickFn(sym, d));
     el.appendChild(d);
   });
 
-  // Recalc font sizes after layout settles
   requestAnimationFrame(() => {
     const w = el.offsetWidth;
     if (!w) return;
     el.querySelectorAll('.card-symbol').forEach((d, i) => {
       const p = pos[i] || pos[0];
-      d.style.fontSize = (p.r * 1.6 * w / 100) + 'px';
+      d.style.fontSize = (p.r * 1.65 * w / 100) + 'px';
     });
   });
 }
@@ -680,8 +669,8 @@ function renderGame() {
   if (S.gameMode === 'tempo' && S.timerEnd && !timerInterval) startTimer();
 
   renderOpponents();
-  renderCardEl('centerCard', S.centerCard, false, null, false);
-  renderCardEl('playerCard', S.myCard, true, handleSymbolClick, true); // square player card
+  renderCardEl('centerCard', S.centerCard, false, null);
+  renderCardEl('playerCard', S.myCard, true, handleSymbolClick);
   renderScores('scoreList');
   updateDeckCount();
   scrollChatBottom('chatMessages');
