@@ -108,16 +108,7 @@ function joinLobbyChannel() {
       delete knownRooms[payload.code];
       renderLobbyList();
     })
-    .on('broadcast', { event: 'join_request' }, ({ payload }) => {
-      if (payload.roomCode !== S.roomCode || !S.isHost) return;
-      showJoinRequestModal(payload);
-    })
-    .on('broadcast', { event: 'join_response' }, ({ payload }) => {
-      if (payload.requesterId !== MY_ID) return;
-      hideModal('modalJoinWait');
-      if (payload.approved) doJoinRoom(payload.roomCode);
-      else showModal('modalJoinDenied');
-    })
+    // join_request / join_response removed — entry is via code only
     .subscribe();
 }
 
@@ -146,52 +137,24 @@ function renderLobbyList() {
     const modeMap = { normal: '🃏', madness: '🌀', tempo: '⏱️' };
     const row = document.createElement('div');
     row.className = 'lobby-row';
+    // Show room info + code to copy — no entry button (use code field below)
     row.innerHTML = `
       <span class="lobby-row-name">${esc(r.name)}</span>
       <span class="lobby-row-mode">${modeMap[r.mode]||'🃏'} ${r.mode||'normal'}</span>
-      <span class="lobby-row-code">${r.code}</span>
-      <span class="lobby-row-count">${r.players}/${r.maxPlayers}</span>
-      <button class="lobby-row-btn" data-code="${r.code}">Pedir entrada</button>
+      <span class="lobby-row-count">${r.players}/${r.maxPlayers} 👤</span>
+      <span class="lobby-row-code" title="Use este código para entrar">${r.code}</span>
     `;
-    row.querySelector('.lobby-row-btn').addEventListener('click', () => requestJoin(r.code));
+    // Click the row to copy code into the join field
+    row.style.cursor = 'pointer';
+    row.addEventListener('click', () => {
+      const inp = document.getElementById('joinCode');
+      if (inp) { inp.value = r.code; inp.focus(); }
+    });
     el.appendChild(row);
   });
 }
 
-// ─── JOIN REQUEST FLOW ───────────────────────────────────────
-function requestJoin(code) {
-  const name = document.getElementById('playerName')?.value.trim();
-  if (!name) return focusShake('playerName');
-  localStorage.setItem('findit_name', name);
-  S.name = name;
-  S.myColorIdx = (Math.random() * COLORS.length) | 0;
-  lobbySub.send({
-    type: 'broadcast', event: 'join_request',
-    payload: { roomCode: code, requesterId: MY_ID, requesterName: name, colorIdx: S.myColorIdx }
-  });
-  showModal('modalJoinWait');
-}
-
-function showJoinRequestModal(payload) {
-  document.getElementById('joinRequesterName').textContent = payload.requesterName;
-  document.getElementById('btnJoinApprove').onclick = () => {
-    hideModal('modalJoinRequest');
-    lobbySub.send({ type: 'broadcast', event: 'join_response', payload: { requesterId: payload.requesterId, roomCode: S.roomCode, approved: true } });
-    if (!S.players.find(x => x.id === payload.requesterId)) {
-      S.players.push({ id: payload.requesterId, name: payload.requesterName, colorIdx: payload.colorIdx });
-      S.scores[payload.requesterId] = 0;
-      hostBroadcastState({ phase: 'waiting' });
-      broadcastSystemChat(`${payload.requesterName} entrou na sala!`);
-      renderWaiting();
-      announceRoom();
-    }
-  };
-  document.getElementById('btnJoinDeny').onclick = () => {
-    hideModal('modalJoinRequest');
-    lobbySub.send({ type: 'broadcast', event: 'join_response', payload: { requesterId: payload.requesterId, roomCode: S.roomCode, approved: false } });
-  };
-  showModal('modalJoinRequest');
-}
+// join request flow removed — players enter via code only
 
 // ─── ROOM CHANNEL ────────────────────────────────────────────
 function joinChannel(code) {
@@ -282,14 +245,12 @@ async function doJoinRoom(code) {
 }
 
 // ─── DISCONNECT ──────────────────────────────────────────────
+// Only fires on real tab/window close — NOT on tab switch
 function setupBeforeUnload() {
   window.addEventListener('beforeunload', () => {
     if (S.roomCode && channel) bcast('disconnect', { playerId: MY_ID, playerName: S.name });
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && S.roomCode && channel)
-      bcast('disconnect', { playerId: MY_ID, playerName: S.name });
-  });
+  // visibilitychange intentionally removed — switching tabs must NOT disconnect
 }
 
 function onPlayerDisconnect(payload) {
@@ -1086,8 +1047,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   // ── MODALS ──
   document.getElementById('btnVoteSentClose').addEventListener('click', () => hideModal('modalVoteSent'));
   document.getElementById('btnKickedOk').addEventListener('click', () => { hideModal('modalKicked'); leaveRoom(); });
-  document.getElementById('btnCancelJoin').addEventListener('click', () => { hideModal('modalJoinWait'); if (channel){channel.unsubscribe();channel=null;} });
-  document.getElementById('btnJoinDeniedOk').addEventListener('click', () => hideModal('modalJoinDenied'));
+  // join modal listeners removed (join-by-request feature removed)
   document.getElementById('btnDisconnectOk').addEventListener('click', () => hideModal('modalDisconnected'));
 
   // ── Periodic lobby announce ──

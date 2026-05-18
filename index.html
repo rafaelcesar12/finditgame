@@ -29,7 +29,7 @@
       <header class="home-header">
         <img id="homeLogo" src="" alt="FIND IT!" class="home-logo-img" onerror="this.style.display='none'" />
         <h1 class="game-title">FIND IT!</h1>
-        <p class="game-tagline">Procure até encontrar!</p>
+        <p class="game-tagline">O jogo de cartas mais bonito do mundo</p>
       </header>
       <div class="home-card">
         <div class="form-group">
@@ -45,7 +45,7 @@
           </div>
           <div class="lobby-list" id="lobbyList"><div class="lobby-empty">Carregando…</div></div>
         </div>
-        <div class="or-divider"><span>ou entre com código</span></div>
+        <div class="or-divider"><span>ou digite o código abaixo</span></div>
         <div class="join-row">
           <input type="text" id="joinCode" placeholder="XXXX" maxlength="4" autocomplete="off" class="code-input" />
           <button class="btn btn-secondary" id="btnJoin">Entrar →</button>
@@ -266,22 +266,8 @@
       </div>
     </div>
   </div>
-  <div id="modalJoinWait" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-icon">⏳</div>
-      <h3 class="modal-title">Aguardando aprovação</h3>
-      <p class="modal-body">Sua entrada foi solicitada ao host.<br>Aguarde a decisão…</p>
-      <div class="modal-actions"><button class="btn btn-ghost" id="btnCancelJoin">Cancelar</button></div>
-    </div>
-  </div>
-  <div id="modalJoinDenied" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-icon">🚫</div>
-      <h3 class="modal-title">Entrada recusada</h3>
-      <p class="modal-body">O host não aprovou sua entrada nesta sala.</p>
-      <div class="modal-actions"><button class="btn btn-ghost" id="btnJoinDeniedOk">← Voltar</button></div>
-    </div>
-  </div>
+
+
   <div id="modalVoteSent" class="modal-backdrop hidden">
     <div class="modal-box">
       <div class="modal-icon">📨</div>

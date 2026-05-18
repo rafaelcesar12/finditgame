@@ -105,13 +105,13 @@ input::placeholder { color: var(--text3); }
 .lobby-list { display: flex; flex-direction: column; gap: .35rem; max-height: 150px; overflow-y: auto; }
 .lobby-list::-webkit-scrollbar { width: 3px; } .lobby-list::-webkit-scrollbar-thumb { background: rgba(162,89,255,.3); border-radius: 3px; }
 .lobby-empty { text-align: center; color: var(--text3); font-size: .8rem; padding: .85rem 0; }
-.lobby-row { display: flex; align-items: center; gap: .55rem; background: rgba(39,20,85,.5); border: 1px solid rgba(162,89,255,.15); border-radius: var(--rad-sm); padding: .5rem .75rem; animation: slideIn .25s ease; }
+.lobby-row { display: flex; align-items: center; gap: .55rem; background: rgba(39,20,85,.5); border: 1px solid rgba(162,89,255,.15); border-radius: var(--rad-sm); padding: .5rem .75rem; animation: slideIn .25s ease; transition: border-color .2s, background .2s; }
+.lobby-row:hover { border-color: rgba(162,89,255,.4); background: rgba(162,89,255,.08); }
 .lobby-row-name { flex: 1; font-weight: 700; font-size: .83rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lobby-row-code { font-size: .68rem; color: var(--gold); font-weight: 800; letter-spacing: .1em; font-family: monospace; }
+.lobby-row-code { font-size: .75rem; color: var(--gold2); font-weight: 800; letter-spacing: .12em; font-family: monospace; background: rgba(245,200,66,.1); border: 1px solid rgba(245,200,66,.3); border-radius: 6px; padding: 2px 7px; }
 .lobby-row-count { font-size: .68rem; color: var(--text3); }
 .lobby-row-mode { font-size: .65rem; color: var(--purple2); padding: 1px 6px; background: rgba(162,89,255,.12); border-radius: 20px; }
-.lobby-row-btn { font-size: .7rem; background: rgba(162,89,255,.2); border: 1px solid rgba(162,89,255,.3); color: var(--purple2); border-radius: 6px; padding: .2rem .55rem; font-weight: 700; font-family: 'Nunito',sans-serif; cursor: pointer; transition: all .2s; white-space: nowrap; }
-.lobby-row-btn:hover { background: rgba(162,89,255,.4); }
+.lobby-row-hint { font-size: .6rem; color: var(--text3); font-style: italic; }
 
 .join-row { display: flex; gap: .5rem; align-items: stretch; }
 .join-row input { flex: 1; }
@@ -271,12 +271,12 @@ input::placeholder { color: var(--text3); }
   display: flex; flex-direction: column; align-items: center; gap: .4rem;
 }
 .facedown-img {
-  width: 120px;
-  height: 160px;
+  width: 130px;
+  height: 130px;
   object-fit: cover;
-  border-radius: 12px;
-  border: 2px solid rgba(162,89,255,.4);
-  box-shadow: 0 4px 20px rgba(0,0,0,.5), 0 0 16px rgba(162,89,255,.2);
+  border-radius: 50%;
+  border: 3px solid rgba(162,89,255,.5);
+  box-shadow: 0 4px 20px rgba(0,0,0,.5), 0 0 20px rgba(162,89,255,.3);
   display: block;
   background: rgba(22,11,48,.8);
 }
@@ -301,11 +301,11 @@ input::placeholder { color: var(--text3); }
   box-shadow: 0 0 50px rgba(56,237,228,.35);
 }
 
-/* Player card: SQUARE, bigger */
+/* Player card: ROUND, bigger */
 .player-card {
   width: 270px; height: 270px;
-  border-radius: 20px;
-  background: linear-gradient(145deg, #ffffff 0%, #f5eeff 100%);
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #fffbe8 100%);
   border: 4px solid rgba(245,200,66,.8);
   box-shadow: 0 0 50px rgba(245,200,66,.3), 0 8px 32px rgba(0,0,0,.3);
   cursor: pointer;
@@ -480,7 +480,7 @@ input::placeholder { color: var(--text3); }
   .panel-chat { max-height: 175px; border-left: none; border-top: 1px solid rgba(162,89,255,.12); }
   .center-card { width: 180px; height: 180px; }
   .player-card { width: 200px; height: 200px; }
-  .facedown-img { width: 80px; height: 106px; }
+  .facedown-img { width: 90px; height: 90px; }
   .opp-tl, .opp-tr, .opp-ml, .opp-mr, .opp-bl, .opp-br { position: static; transform: none; }
   .game-arena { flex-wrap: wrap; overflow-y: auto; gap: .5rem; padding: .5rem; }
 }
@@ -488,5 +488,5 @@ input::placeholder { color: var(--text3); }
   .center-card { width: 150px; height: 150px; }
   .player-card { width: 175px; height: 175px; }
   .home-card { padding: 1.1rem; }
-  .facedown-img { width: 65px; height: 87px; }
+  .facedown-img { width: 70px; height: 70px; }
 }
