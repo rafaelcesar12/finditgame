@@ -1,127 +1,97 @@
-# 🔮 FIND IT! — Setup & Deploy
+# 🔮 FIND IT! — 3D
 
-Jogo multiplayer online baseado no Dobble. Use qualquer dispositivo, jogue com até 6 pessoas em tempo real.
+Jogo multiplayer online de achar o símbolo igual (estilo Dobble), agora em **3D** no navegador.
+Jogue com 2 a 6 pessoas em qualquer dispositivo — computador ou celular.
 
----
-
-## 1. Criar conta no Supabase (gratuito)
-
-1. Acesse **https://supabase.com** e crie uma conta gratuita
-2. Clique em **"New project"**
-3. Dê um nome (ex: `findit-game`), escolha uma senha e região (South America - São Paulo)
-4. Aguarde o projeto ser criado (~1 minuto)
-
----
-
-## 2. Ativar Realtime no Supabase
-
-O jogo usa **Supabase Realtime Broadcast** — não precisa criar tabelas, só ativar:
-
-1. No painel do projeto, vá em **Settings → API**
-2. Copie:
-   - **Project URL** → algo como `https://xyzxyz.supabase.co`
-   - **anon / public key** → chave longa começando com `eyJ...`
-
----
-
-## 3. Configurar as credenciais no jogo
-
-Abra o arquivo **`game.js`** e substitua as linhas no topo:
-
-```js
-const SUPABASE_URL  = 'https://SEU_PROJETO.supabase.co';
-const SUPABASE_ANON = 'SUA_CHAVE_ANON_AQUI';
-```
-
-**Ou** (recomendado para Netlify): use variáveis de ambiente.
-
-### Via Netlify Environment Variables:
-
-1. No painel da Netlify, vá em **Site configuration → Environment variables**
-2. Adicione:
-   - `SUPABASE_URL` = `https://SEU_PROJETO.supabase.co`
-   - `SUPABASE_ANON` = `sua_chave_anon`
-
-Depois adicione este script no `index.html` **antes** do `<script src="game.js">`:
-
-```html
-<script>
-  // Gerado pelo Netlify durante o build
-  window.SUPABASE_URL  = '%%SUPABASE_URL%%';
-  window.SUPABASE_ANON = '%%SUPABASE_ANON%%';
-</script>
-```
-
-E no `netlify.toml`, adicione:
-
-```toml
-[build]
-  command = "node inject-env.js"
-  publish = "."
-```
-
-Ou simplesmente edite o `game.js` diretamente com as credenciais — a chave `anon` é pública por design (não é segredo).
-
----
-
-## 4. Deploy no Netlify
-
-### Opção A — Drag & Drop (mais fácil):
-
-1. Acesse **https://app.netlify.com**
-2. Arraste a **pasta `findit/`** inteira para a área de deploy
-3. Pronto! O jogo estará online em segundos.
-
-### Opção B — Via GitHub:
-
-1. Suba os arquivos para um repositório GitHub
-2. No Netlify: **"Add new site" → "Import an existing project"**
-3. Conecte ao GitHub e selecione o repositório
-4. Build settings:
-   - **Publish directory:** `.` (ponto)
-   - **Build command:** (deixar vazio)
-5. Clique em **Deploy**
-
----
-
-## 5. Configurar Supabase Realtime Policies
-
-Por padrão o Realtime Broadcast não precisa de auth — mas para garantir que funcione:
-
-1. No Supabase, vá em **Realtime → Channels**
-2. Certifique que está habilitado
-3. Em **Authentication → Policies**, o acesso anônimo deve estar permitido (padrão)
-
----
-
-## Estrutura do projeto
-
-```
-findit/
-├── index.html      ← HTML principal
-├── style.css       ← Estilos completos
-├── game.js         ← Lógica do jogo + Supabase
-├── netlify.toml    ← Config do Netlify
-└── README.md       ← Este arquivo
-```
+Desenvolvido por **RafK**.
 
 ---
 
 ## Como jogar
 
-1. Jogador 1 clica **"Criar Sala"** e compartilha o código de 4 letras
-2. Demais jogadores entram com o código
-3. O host clica **"Iniciar Jogo"** (mínimo 2 jogadores, máximo 6)
-4. A **carta central** fica no meio — cada jogador vê a **sua carta**
-5. Clique no símbolo que aparece em **ambas as cartas** ao mesmo tempo
-6. Quem clicar primeiro ganha 1 ponto e a carta nova vira o centro
-7. O jogo termina quando o baralho acabar — 57 cartas no total
+1. Um jogador clica em **Criar Sala** e compartilha o código de 4 letras (ou o **link de convite**).
+2. Os outros entram com o código, pela lista de salas abertas ou pelo link.
+3. O host escolhe o modo e clica em **Iniciar Jogo**.
+
+| Modo | Regra |
+|---|---|
+| 🃏 **Normal** | Ache o símbolo que a **sua carta** tem em comum com a **carta central**. Quem clicar primeiro ganha 1 ponto e a carta central vira a sua. Acaba quando o baralho de 57 cartas termina. |
+| 🌀 **Madness** | Uma carta gigante com os 57 símbolos. Todo mundo procura o símbolo mostrado no topo; quem achar primeiro pontua e o símbolo some. |
+| ⏱️ **Tempo** | Igual ao Normal, mas com 3 minutos. Quem tiver mais pontos vence. |
+
+Errou o símbolo? Fica 1 segundo sem poder clicar (0,8 s no Madness) — igual a antes.
 
 ---
 
-## Tecnologias
+## Onde a partida roda (igual ao FUT4F)
 
-- **Baralho**: Plano projetivo de ordem 7 (matemática pura) — 57 cartas, 8 símbolos cada, exatamente 1 símbolo em comum entre quaisquer duas cartas
-- **Multiplayer**: Supabase Realtime Broadcast (WebSockets sem servidor)
-- **Deploy**: Netlify (HTML/CSS/JS estático — zero custo)
-- **Fontes**: Cinzel Decorative + Nunito (Google Fonts)
+A partida roda **no navegador de quem criou a sala** (o host). É ele quem embaralha, confere quem clicou primeiro e conta os pontos. Os outros jogadores se conectam **direto no host** por WebRTC (P2P).
+
+Para os navegadores se "acharem", o jogo usa um *apresentador* (sinalização), que não roda a partida nem guarda nada:
+
+- **Padrão (sem configurar nada):** brokers MQTT públicos e gratuitos (EMQX e HiveMQ, os dois ao mesmo tempo, um cobre o outro).
+- **Opcional, mais estável:** o seu próprio Supabase. Crie um projeto grátis em https://supabase.com, copie a **Project URL** e a chave **anon/public** (Settings → API) e cole em `config.js`:
+
+```js
+window.FINDIT_CONFIG = {
+  supabaseUrl: 'https://SEU_PROJETO.supabase.co',
+  supabaseAnonKey: 'SUA_CHAVE_ANON',
+};
+```
+
+Se a rede de alguém bloquear a conexão direta, as mensagens daquele jogador passam pelo apresentador automaticamente (o placar mostra "Conexão via servidor"). Importante:
+
+- O host precisa **manter a aba aberta** — se ele sair, a sala acaba para todos.
+- Como em qualquer jogo P2P, quem hospeda e os jogadores podem ver o IP uns dos outros.
+- Os brokers públicos são abertos: não mande nada sigiloso no chat.
+
+---
+
+## Deploy
+
+É um site estático, sem build:
+
+- **Netlify:** arraste a pasta ou conecte o repositório (Publish directory: `.`, Build command: vazio).
+- **Vercel:** importe o repositório, sem framework.
+
+Para testar no seu computador, sirva a pasta por HTTP (abrir o `index.html` direto do disco não funciona por causa dos módulos JavaScript):
+
+```powershell
+python -m http.server 5173
+```
+
+e abra http://localhost:5173.
+
+---
+
+## Estrutura
+
+```
+index.html          telas e interface
+style.css           visual (roxo e dourado do globo de cristal)
+game.js             regras do jogo (iguais às de antes) + telas
+config.js           Supabase opcional
+js/scene3d.js       mesa e cartas 3D (Three.js)
+js/net.js           partida no navegador do host (WebRTC P2P + plano B)
+js/bus.js           apresentador: brokers MQTT públicos ou Supabase
+js/symbols.js       atlas dos 57 símbolos (uma textura só)
+js/symbols-data.js  desenhos dos símbolos (Twemoji)
+js/sfx.js           efeitos sonoros gerados na hora (sem arquivos)
+assets/             logo, ícone e arte do verso das cartas
+```
+
+## O que ficou mais leve
+
+- Logo de 2 MB → 84 KB (WebP); `logo.png` de 2 MB → 220 KB.
+- Os 57 símbolos vêm num arquivo só e viram **uma única textura** 3D.
+- A biblioteca do Supabase só é baixada se você configurar o Supabase.
+- A abertura não espera mais 1,8 s fixos: entra assim que o 3D está pronto.
+- Celulares mais fracos ganham sombras desligadas e resolução limitada automaticamente.
+
+## Créditos e licenças (tudo gratuito)
+
+- Símbolos: [Twemoji](https://github.com/jdecked/twemoji) — © Twitter/X e colaboradores, **CC-BY 4.0**.
+- 3D: [three.js](https://threejs.org) — licença MIT.
+- Fontes: Cinzel Decorative e Nunito (Google Fonts, SIL Open Font License).
+- Logo e arte do verso das cartas: RafK.
+- Baralho: plano projetivo de ordem 7 — 57 cartas, 8 símbolos cada, sempre exatamente 1 símbolo em comum entre duas cartas.
